@@ -66,7 +66,7 @@ class NotificationServiceTest {
               .willReturn(List.of(unread, read));
 
       // when
-      List<NotificationResponse> result = notificationService.getActiveNotifications(USER_ID);
+      List<NotificationResponse> result = notificationService.getActiveNotifications(USER_ID, USER_ID);
 
       // then
       assertThat(result).hasSize(2);
@@ -81,7 +81,7 @@ class NotificationServiceTest {
               .willReturn(List.of(unread));
 
       // when
-      List<NotificationResponse> result = notificationService.getActiveNotifications(USER_ID);
+      List<NotificationResponse> result = notificationService.getActiveNotifications(USER_ID, USER_ID);
 
       // then
       NotificationResponse response = result.get(0);
@@ -97,7 +97,7 @@ class NotificationServiceTest {
               .willReturn(List.of());
 
       // when
-      List<NotificationResponse> result = notificationService.getActiveNotifications(USER_ID);
+      List<NotificationResponse> result = notificationService.getActiveNotifications(USER_ID, USER_ID);
 
       // then
       assertThat(result).isEmpty();
@@ -112,7 +112,7 @@ class NotificationServiceTest {
               .willReturn(List.of(unread));
 
       // when
-      List<NotificationResponse> result = notificationService.getActiveNotifications(USER_ID);
+      List<NotificationResponse> result = notificationService.getActiveNotifications(USER_ID, USER_ID);
 
       // then
       NotificationResponse response = result.get(0);
@@ -134,7 +134,7 @@ class NotificationServiceTest {
       given(notificationRepository.findById(NOTIFICATION_ID)).willReturn(Optional.of(notification));
 
       // when
-      notificationService.markAsRead(NOTIFICATION_ID);
+      notificationService.markAsRead(USER_ID, NOTIFICATION_ID);
 
       // then
       assertThat(notification.getStatus()).isEqualTo(NotificationStatus.READ);
@@ -148,7 +148,7 @@ class NotificationServiceTest {
       given(notificationRepository.findById(NOTIFICATION_ID)).willReturn(Optional.of(notification));
 
       // when
-      notificationService.markAsRead(NOTIFICATION_ID);
+      notificationService.markAsRead(USER_ID, NOTIFICATION_ID);
 
       // then
       assertThat(notification.getStatus()).isEqualTo(NotificationStatus.READ);
@@ -161,7 +161,7 @@ class NotificationServiceTest {
       given(notificationRepository.findById(NOTIFICATION_ID)).willReturn(Optional.empty());
 
       // when & then
-      assertThatThrownBy(() -> notificationService.markAsRead(NOTIFICATION_ID))
+      assertThatThrownBy(() -> notificationService.markAsRead(USER_ID, NOTIFICATION_ID))
               .isInstanceOf(CustomException.class)
               .extracting(e -> ((CustomException) e).getResultCode())
               .isEqualTo(ResultCode.NOTIFICATION_NOT_FOUND);
@@ -181,7 +181,7 @@ class NotificationServiceTest {
       given(tripQueryService.getTripTitleById(TRIP_ID)).willReturn("제주도 여행");
 
       // when
-      NotificationDetailResponse result = notificationService.getNotificationDetail(NOTIFICATION_ID);
+      NotificationDetailResponse result = notificationService.getNotificationDetail(USER_ID, NOTIFICATION_ID);
 
       // then
       assertThat(result.tripTitle()).isEqualTo("제주도 여행");
@@ -198,7 +198,7 @@ class NotificationServiceTest {
       given(tripQueryService.getTripTitleById(TRIP_ID)).willReturn("UNKNOWN_TRIP");
 
       // when
-      NotificationDetailResponse result = notificationService.getNotificationDetail(NOTIFICATION_ID);
+      NotificationDetailResponse result = notificationService.getNotificationDetail(USER_ID, NOTIFICATION_ID);
 
       // then
       assertThat(result.tripTitle()).isEqualTo("UNKNOWN_TRIP");
@@ -211,7 +211,7 @@ class NotificationServiceTest {
       given(notificationRepository.findById(NOTIFICATION_ID)).willReturn(Optional.empty());
 
       // when & then
-      assertThatThrownBy(() -> notificationService.getNotificationDetail(NOTIFICATION_ID))
+      assertThatThrownBy(() -> notificationService.getNotificationDetail(USER_ID, NOTIFICATION_ID))
               .isInstanceOf(CustomException.class)
               .extracting(e -> ((CustomException) e).getResultCode())
               .isEqualTo(ResultCode.NOTIFICATION_NOT_FOUND);
@@ -232,7 +232,7 @@ class NotificationServiceTest {
       given(notificationRepository.findAllById(ids)).willReturn(List.of(n1, n2));
 
       // when
-      notificationService.markAsDeleted(ids);
+      notificationService.markAsDeleted(USER_ID, ids);
 
       // then
       assertThat(n1.getStatus()).isEqualTo(NotificationStatus.DELETE);
@@ -248,7 +248,7 @@ class NotificationServiceTest {
       given(notificationRepository.findAllById(ids)).willReturn(List.of(alreadyDeleted));
 
       // when
-      notificationService.markAsDeleted(ids);
+      notificationService.markAsDeleted(USER_ID, ids);
 
       // then
       assertThat(alreadyDeleted.getStatus()).isEqualTo(NotificationStatus.DELETE);
@@ -261,7 +261,7 @@ class NotificationServiceTest {
       given(notificationRepository.findAllById(List.of())).willReturn(List.of());
 
       // when & then
-      notificationService.markAsDeleted(List.of());
+      notificationService.markAsDeleted(USER_ID, List.of());
     }
 
     @Test
@@ -273,7 +273,7 @@ class NotificationServiceTest {
 
       // when & then
       // 예외 없이 정상 종료 — 멱등성 설계 확인
-      notificationService.markAsDeleted(List.of(999L));
+      notificationService.markAsDeleted(USER_ID, List.of(999L));
     }
 
     @Test
@@ -286,11 +286,74 @@ class NotificationServiceTest {
       given(notificationRepository.findAllById(ids)).willReturn(List.of(unread, deleted));
 
       // when
-      notificationService.markAsDeleted(ids);
+      notificationService.markAsDeleted(USER_ID, ids);
 
       // then
       assertThat(unread.getStatus()).isEqualTo(NotificationStatus.DELETE);
       assertThat(deleted.getStatus()).isEqualTo(NotificationStatus.DELETE);
+    }
+  }
+
+  @Nested
+  @DisplayName("소유자 검사")
+  class Ownership {
+
+    private static final Long OTHER_USER_ID = 2L;
+
+    @Test
+    @DisplayName("다른 사용자의 알림 목록은 조회할 수 없다")
+    void getActiveNotifications_givenOtherUser_throwsAccessDenied() {
+      assertThatThrownBy(() -> notificationService.getActiveNotifications(OTHER_USER_ID, USER_ID))
+              .isInstanceOf(CustomException.class)
+              .extracting(e -> ((CustomException) e).getResultCode())
+              .isEqualTo(ResultCode.ACCESS_DENIED);
+    }
+
+    @Test
+    @DisplayName("다른 사용자의 알림은 읽음 처리할 수 없고 상태도 바뀌지 않는다")
+    void markAsRead_givenOtherUser_throwsAccessDenied() {
+      Notification notification = buildNotification(NOTIFICATION_ID, NotificationStatus.UNREAD);
+      given(notificationRepository.findById(NOTIFICATION_ID)).willReturn(Optional.of(notification));
+
+      assertThatThrownBy(() -> notificationService.markAsRead(OTHER_USER_ID, NOTIFICATION_ID))
+              .isInstanceOf(CustomException.class)
+              .extracting(e -> ((CustomException) e).getResultCode())
+              .isEqualTo(ResultCode.ACCESS_DENIED);
+      assertThat(notification.getStatus()).isEqualTo(NotificationStatus.UNREAD);
+    }
+
+    @Test
+    @DisplayName("다른 사용자의 알림 상세는 조회할 수 없다")
+    void getNotificationDetail_givenOtherUser_throwsAccessDenied() {
+      given(notificationRepository.findById(NOTIFICATION_ID))
+              .willReturn(Optional.of(buildNotification(NOTIFICATION_ID, NotificationStatus.UNREAD)));
+
+      assertThatThrownBy(() -> notificationService.getNotificationDetail(OTHER_USER_ID, NOTIFICATION_ID))
+              .isInstanceOf(CustomException.class)
+              .extracting(e -> ((CustomException) e).getResultCode())
+              .isEqualTo(ResultCode.ACCESS_DENIED);
+    }
+
+    @Test
+    @DisplayName("남의 알림이 섞인 삭제 요청은 전체를 거부하고 아무것도 바꾸지 않는다")
+    void markAsDeleted_givenOtherUsersNotification_rejectsWholeRequest() {
+      Notification mine = buildNotification(NOTIFICATION_ID, NotificationStatus.READ);
+      Notification others = Notification.builder()
+              .notificationId(101L)
+              .userId(OTHER_USER_ID)
+              .message(NotificationType.SHARED_REQUEST)
+              .status(NotificationStatus.READ)
+              .referenceId(TRIP_ID)
+              .createdAt(LocalDateTime.of(2024, 5, 1, 12, 0))
+              .build();
+      given(notificationRepository.findAllById(List.of(NOTIFICATION_ID, 101L))).willReturn(List.of(mine, others));
+
+      assertThatThrownBy(() -> notificationService.markAsDeleted(USER_ID, List.of(NOTIFICATION_ID, 101L)))
+              .isInstanceOf(CustomException.class)
+              .extracting(e -> ((CustomException) e).getResultCode())
+              .isEqualTo(ResultCode.ACCESS_DENIED);
+      assertThat(mine.getStatus()).isEqualTo(NotificationStatus.READ);
+      assertThat(others.getStatus()).isEqualTo(NotificationStatus.READ);
     }
   }
 }
