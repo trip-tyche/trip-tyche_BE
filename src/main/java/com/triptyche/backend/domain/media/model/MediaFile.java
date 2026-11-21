@@ -41,6 +41,9 @@ import org.hibernate.annotations.CreationTimestamp;
 })
 public class MediaFile {
 
+  /** 촬영 시각을 알 수 없는 사진의 recordDate. 앱·워커·조회 쿼리가 모두 이 값을 "날짜 없음"으로 본다. */
+  public static final LocalDateTime UNKNOWN_RECORD_DATE = LocalDateTime.of(1980, 1, 1, 0, 0, 0);
+
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
   private Long mediaFileId;

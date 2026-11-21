@@ -3,6 +3,7 @@ package com.triptyche.backend.domain.user.service;
 import static com.triptyche.backend.global.util.DateFormatter.formatLocalDateToString;
 
 import com.triptyche.backend.domain.media.dto.MediaStatRow;
+import com.triptyche.backend.domain.media.model.MediaFile;
 import com.triptyche.backend.domain.media.service.MediaQueryService;
 import com.triptyche.backend.domain.trip.model.Trip;
 import com.triptyche.backend.domain.trip.repository.TripRepository;
@@ -34,9 +35,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class UserStatsService {
-
-  /** 날짜 정보 없음을 의미하는 기본값(1980-01-01). 이 날짜의 사진은 날짜별 집계에서 뺀다. */
-  private static final LocalDate DATE_NONE = LocalDate.of(1980, 1, 1);
 
   private final TripRepository tripRepository;
   private final MediaQueryService mediaQueryService;
@@ -123,7 +121,7 @@ public class UserStatsService {
         continue;
       }
       LocalDate day = row.recordDate().toLocalDate();
-      if (day.equals(DATE_NONE)) {
+      if (day.equals(MediaFile.UNKNOWN_RECORD_DATE.toLocalDate())) {
         continue;
       }
       dayCount.merge(day, 1, Integer::sum);

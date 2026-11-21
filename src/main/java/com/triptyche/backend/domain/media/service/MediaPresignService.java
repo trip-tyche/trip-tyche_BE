@@ -39,9 +39,6 @@ public class MediaPresignService {
 
     private static final Duration PRESIGNED_URL_TTL = Duration.ofMinutes(10);
 
-    // 날짜 없음 기본값(MediaQueryService.DEFAULT_INVALID_DATE와 같다). 스크린샷·편집본끼리 오탐하므로 검사하지 않는다.
-    private static final LocalDateTime DEFAULT_INVALID_DATE = LocalDateTime.of(1980, 1, 1, 0, 0, 0);
-
     // 중복 비교 대상. 미등록(null)은 곧 고아가 될 수 있고, FAILED는 다시 올릴 수 있어야 해서 뺀다.
     private static final Set<ProcessingStatus> DUPLICATE_TARGET_STATUSES =
             EnumSet.of(ProcessingStatus.UPLOADED, ProcessingStatus.PROCESSING, ProcessingStatus.PROCESSED);
@@ -178,7 +175,8 @@ public class MediaPresignService {
             } catch (DateTimeParseException e) {
                 return null;
             }
-            return DEFAULT_INVALID_DATE.equals(recordDate) ? null : new DuplicateKey(file.size(), recordDate);
+            // 날짜 없음(1980 기본값)인 스크린샷·편집본은 서로 오탐하므로 검사하지 않는다.
+            return MediaFile.UNKNOWN_RECORD_DATE.equals(recordDate) ? null : new DuplicateKey(file.size(), recordDate);
         }
     }
 }

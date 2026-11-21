@@ -27,6 +27,7 @@ import com.triptyche.backend.global.common.ResultCode;
 import com.triptyche.backend.global.exception.CustomException;
 import com.triptyche.backend.global.util.DateFormatter;
 import com.triptyche.backend.domain.trip.service.TripAccessGuard;
+import com.triptyche.backend.domain.media.model.MediaFile;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -44,7 +45,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class TripFacade {
 
   private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-  private static final LocalDateTime DEFAULT_INVALID_DATE = LocalDateTime.of(1980, 1, 1, 0, 0, 0);
 
   private final TripRepository tripRepository;
   private final PinPointRepository pinPointRepository;
@@ -156,9 +156,9 @@ public class TripFacade {
     Trip trip = tripAccessGuard.validateAccessibleTripByKey(tripKey, user);
 
     List<PinPointResponse> pinPoints = pinPointRepository.findEarliestSingleMediaFileForEachPinPointByTripId(
-            trip.getTripId(), DEFAULT_INVALID_DATE);
+            trip.getTripId(), MediaFile.UNKNOWN_RECORD_DATE);
     List<MediaFileResponse> mediaFiles = pinPointRepository.findMediaFilesByTripId(
-            trip.getTripId(), DEFAULT_INVALID_DATE);
+            trip.getTripId(), MediaFile.UNKNOWN_RECORD_DATE);
 
     return new TripMapResponse(
             trip.getTripTitle(),

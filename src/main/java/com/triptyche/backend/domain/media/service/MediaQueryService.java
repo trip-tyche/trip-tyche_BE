@@ -40,8 +40,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class MediaQueryService {
 
-  private static final LocalDateTime DEFAULT_INVALID_DATE = LocalDateTime.of(1980, 1, 1, 0, 0, 0);
-
   private final MediaFileRepository mediaFileRepository;
   private final TripAccessGuard tripAccessGuard;
   private final UnlocatedMediaCacheService unlocatedMediaCacheService;
@@ -80,7 +78,7 @@ public class MediaQueryService {
       return Map.of();
     }
 
-    Map<Long, TripCoverRow> covers = mediaFileRepository.findCoversByTripIds(tripIds, DEFAULT_INVALID_DATE)
+    Map<Long, TripCoverRow> covers = mediaFileRepository.findCoversByTripIds(tripIds, MediaFile.UNKNOWN_RECORD_DATE)
             .stream()
             .collect(Collectors.toMap(TripCoverRow::getTripId, Function.identity(), (a, b) -> a));
 
@@ -138,17 +136,17 @@ public class MediaQueryService {
 
   @Transactional(readOnly = true)
   public List<LocalDate> findDistinctRecordDatesByTripId(Long tripId) {
-    return mediaFileRepository.findDistinctRecordDatesByTripId(tripId, DEFAULT_INVALID_DATE);
+    return mediaFileRepository.findDistinctRecordDatesByTripId(tripId, MediaFile.UNKNOWN_RECORD_DATE);
   }
 
   @Transactional(readOnly = true)
   public List<MediaFileDetailResponse> findDetailsByTripAndPinPoint(Long tripId, Long pinPointId) {
-    return mediaFileRepository.findByTripTripIdAndPinPointPinPointId(tripId, pinPointId, DEFAULT_INVALID_DATE);
+    return mediaFileRepository.findByTripTripIdAndPinPointPinPointId(tripId, pinPointId, MediaFile.UNKNOWN_RECORD_DATE);
   }
 
   @Transactional(readOnly = true)
   public List<MediaFileSummary> findSummariesByTripAndDate(Long tripId, LocalDateTime start, LocalDateTime end) {
-    return mediaFileRepository.findByTripTripIdAndRecordDate(tripId, start, end, DEFAULT_INVALID_DATE);
+    return mediaFileRepository.findByTripTripIdAndRecordDate(tripId, start, end, MediaFile.UNKNOWN_RECORD_DATE);
   }
 
   @Transactional(readOnly = true)
