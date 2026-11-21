@@ -6,6 +6,7 @@ import com.triptyche.backend.domain.media.dto.MediaLocationEditRequest;
 import com.triptyche.backend.domain.media.dto.MediaUploadRequest;
 import com.triptyche.backend.domain.media.dto.MediaProcessingRequest;
 import com.triptyche.backend.domain.media.dto.MediaProcessingResponse;
+import com.triptyche.backend.domain.media.dto.MediaReprocessRequest;
 import com.triptyche.backend.domain.media.dto.UploadStatusResponse;
 import com.triptyche.backend.domain.media.event.MediaFileAddedEvent;
 import com.triptyche.backend.domain.media.event.MediaFileDeletedEvent;
@@ -26,10 +27,12 @@ import com.triptyche.backend.domain.user.model.User;
 import com.triptyche.backend.global.common.ResultCode;
 import com.triptyche.backend.global.exception.CustomException;
 import com.triptyche.backend.global.s3.S3KeyResolver;
+import com.triptyche.backend.global.s3.S3UploadService;
 import com.triptyche.backend.global.util.DateFormatter;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -50,6 +53,7 @@ public class MediaCommandService {
   private final S3KeyResolver s3KeyResolver;
   private final TripAccessGuard tripAccessGuard;
   private final ApplicationEventPublisher eventPublisher;
+  private final S3UploadService s3UploadService;
 
   @Transactional
   public void processAndSaveMetadataBatch(User user, String tripKey, List<MediaUploadRequest> files) {
@@ -274,6 +278,47 @@ public class MediaCommandService {
             .toList();
 
     return new MediaProcessingResponse(items);
+  }
+
+  /**
+   * FAILED 행만 다시 처리 대기(UPLOADED)로 돌리고 등록 이벤트를 다시 낸다. 그 밖의 행은 건드리지 않고 현재 상태를 돌려준다.
+   * 원본 확인(HEAD)은 건당 네트워크 호출이라 행 잠금을 잡기 전에 끝낸다.
+   */
+  @Transactional
+  public MediaProcessingResponse reprocess(User user, String tripKey, MediaReprocessRequest request) {
+    Trip trip = tripAccessGuard.validateAccessibleTripByKey(tripKey, user);
+    List<Long> ids = request.mediaFileIds().stream().distinct().toList();
+
+    Map<String, Boolean> sourceExists = new HashMap<>();
+    mediaFileRepository.findFailedTempKeys(trip.getTripId(), ids)
+            .forEach(key -> sourceExists.put(key, s3UploadService.exists(key)));
+
+    Map<Long, MediaFile> byId = lockTripMediaFiles(ids, trip);
+
+    List<MediaProcessingResponse.Item> items = ids.stream()
+            .map(id -> byId.containsKey(id) ? reprocessRow(byId.get(id), sourceExists) : notFoundItem(id))
+            .toList();
+
+    return new MediaProcessingResponse(items);
+  }
+
+  private MediaProcessingResponse.Item reprocessRow(MediaFile mf, Map<String, Boolean> sourceExists) {
+    // FAILED가 아니면 멱등하게 현재 값을, v1·시드 행이면 LEGACY를 돌려준다.
+    if (mf.getProcessingStatus() != ProcessingStatus.FAILED || mf.getTempKey() == null) {
+      return currentItem(mf);
+    }
+    // HEAD를 모은 뒤 잠금 전에 FAILED가 된 행은 여기서 확인한다.
+    if (!sourceExists.computeIfAbsent(mf.getTempKey(), s3UploadService::exists)) {
+      MediaProcessingResponse.Item current = currentItem(mf);
+      return new MediaProcessingResponse.Item(
+              mf.getMediaFileId(), current.currentUrl(), current.finalUrl(),
+              MediaProcessingResponse.SOURCE_MISSING_STATUS);
+    }
+
+    mf.restartProcessing();
+    eventPublisher.publishEvent(
+            MediaFileRegisteredEvent.v2(mf.getMediaFileId(), mf.getTempKey(), mf.getFinalKey()));
+    return currentItem(mf);
   }
 
   /**

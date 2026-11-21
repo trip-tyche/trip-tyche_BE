@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.triptyche.backend.domain.media.dto.MediaProcessingRequest;
 import com.triptyche.backend.domain.media.dto.MediaProcessingResponse;
+import com.triptyche.backend.domain.media.dto.MediaReprocessRequest;
 import com.triptyche.backend.domain.media.service.MediaCommandService;
 import com.triptyche.backend.domain.media.service.MediaQueryService;
 import com.triptyche.backend.domain.user.model.User;
@@ -130,6 +131,62 @@ class MediaMetadataControllerTest {
 
       postJson(PATH, new MediaProcessingRequest(processingItems(500)))
           .andExpect(status().isOk());
+    }
+  }
+
+  @Nested
+  @DisplayName("POST /v1/trips/{tripKey}/media-files/reprocess — 요청 검증")
+  class ReprocessValidation {
+
+    private static final String PATH = "/v1/trips/{tripKey}/media-files/reprocess";
+
+    private List<Long> ids(int count) {
+      return LongStream.rangeClosed(1, count).boxed().toList();
+    }
+
+    @Test
+    @WithMockUser(username = TEST_EMAIL)
+    @DisplayName("mediaFileIds가 null이면 400")
+    void nullIds_returns400() throws Exception {
+      Map<String, Object> body = new HashMap<>();
+      body.put("mediaFileIds", null);
+
+      postJson(PATH, body)
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.code").value(ResultCode.INVALID_REQUEST.getCode()));
+      verifyNoInteractions(mediaCommandService);
+    }
+
+    @Test
+    @WithMockUser(username = TEST_EMAIL)
+    @DisplayName("mediaFileIds가 빈 목록이면 400")
+    void emptyIds_returns400() throws Exception {
+      postJson(PATH, new MediaReprocessRequest(List.of()))
+          .andExpect(status().isBadRequest());
+      verifyNoInteractions(mediaCommandService);
+    }
+
+    @Test
+    @WithMockUser(username = TEST_EMAIL)
+    @DisplayName("mediaFileIds가 101개면 400")
+    void tooManyIds_returns400() throws Exception {
+      postJson(PATH, new MediaReprocessRequest(ids(101)))
+          .andExpect(status().isBadRequest());
+      verifyNoInteractions(mediaCommandService);
+    }
+
+    @Test
+    @WithMockUser(username = TEST_EMAIL)
+    @DisplayName("정상 요청이면 서비스 응답을 그대로 돌려준다")
+    void validRequest_returns200() throws Exception {
+      given(mediaCommandService.reprocess(any(User.class), eq(TRIP_KEY), any()))
+          .willReturn(new MediaProcessingResponse(List.of(
+              new MediaProcessingResponse.Item(101L, null, null, MediaProcessingResponse.SOURCE_MISSING_STATUS))));
+
+      postJson(PATH, new MediaReprocessRequest(ids(100)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.data.items[0].mediaFileId").value(101))
+          .andExpect(jsonPath("$.data.items[0].status").value("SOURCE_MISSING"));
     }
   }
 }

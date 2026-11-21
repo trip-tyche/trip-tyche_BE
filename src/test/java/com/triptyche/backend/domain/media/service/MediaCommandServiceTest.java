@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.triptyche.backend.domain.media.dto.MediaBatchDeleteRequest;
 import com.triptyche.backend.domain.media.dto.MediaProcessingRequest;
 import com.triptyche.backend.domain.media.dto.MediaProcessingResponse;
+import com.triptyche.backend.domain.media.dto.MediaReprocessRequest;
 import com.triptyche.backend.domain.media.event.MediaFileRegisteredEvent;
 import com.triptyche.backend.domain.media.event.MediaFilesS3DeleteRequestedEvent;
 import com.triptyche.backend.domain.media.model.MediaFile;
@@ -27,6 +28,7 @@ import com.triptyche.backend.domain.user.model.User;
 import com.triptyche.backend.global.common.ResultCode;
 import com.triptyche.backend.global.exception.CustomException;
 import com.triptyche.backend.global.s3.S3KeyResolver;
+import com.triptyche.backend.global.s3.S3UploadService;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -54,6 +56,8 @@ class MediaCommandServiceTest {
     private TripAccessGuard tripAccessGuard;
     @Mock
     private ApplicationEventPublisher eventPublisher;
+    @Mock
+    private S3UploadService s3UploadService;
 
     @InjectMocks
     private MediaCommandService mediaCommandService;
@@ -439,6 +443,192 @@ class MediaCommandServiceTest {
             verify(pinPointService, times(2)).assignPinPoint(any(), any(), any(), any());
             assertThat(mf.getRecordDate()).isEqualTo(LocalDateTime.of(2024, 1, 1, 12, 0));
             assertThat(mf.getLatitude()).isEqualTo(37.5);
+        }
+    }
+
+    @Nested
+    @DisplayName("reprocess()")
+    class Reprocess {
+
+        @BeforeEach
+        void setUpTrip() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+        }
+
+        private MediaFile failedRow(Long id) {
+            MediaFile mf = v2Row(id, trip, ProcessingStatus.UPLOADED);
+            mf.markFailed("max retry exceeded");
+            return mf;
+        }
+
+        private MediaReprocessRequest request(Long... ids) {
+            return new MediaReprocessRequest(List.of(ids));
+        }
+
+        @Test
+        @DisplayName("FAILED + 원본 있음 → UPLOADED, failureReason null, 이벤트 1회(flow=v2, tempKey·finalKey 포함)")
+        void failedWithSource_restartsAndPublishes() {
+            // given
+            MediaFile failed = failedRow(201L);
+            given(mediaFileRepository.findFailedTempKeys(TRIP_ID, List.of(201L)))
+                    .willReturn(List.of(failed.getTempKey()));
+            given(s3UploadService.exists(failed.getTempKey())).willReturn(true);
+            given(mediaFileRepository.findAllByIdForUpdate(List.of(201L))).willReturn(List.of(failed));
+            stubBuildUrl();
+
+            // when
+            MediaProcessingResponse response = mediaCommandService.reprocess(user, TRIP_KEY, request(201L));
+
+            // then
+            assertThat(response.items()).containsExactly(new MediaProcessingResponse.Item(
+                    201L, URL_PREFIX + "temp/42/uuid201.jpg", URL_PREFIX + "processed/42/uuid201.webp", "UPLOADED"));
+            assertThat(failed.getProcessingStatus()).isEqualTo(ProcessingStatus.UPLOADED);
+            assertThat(failed.getFailureReason()).isNull();
+
+            assertThat(publishedRegisteredEvents()).singleElement().satisfies(event -> {
+                assertThat(event.mediaFileId()).isEqualTo(201L);
+                assertThat(event.flow()).isEqualTo("v2");
+                assertThat(event.tempKey()).isEqualTo("temp/42/uuid201.jpg");
+                assertThat(event.finalKey()).isEqualTo("processed/42/uuid201.webp");
+            });
+        }
+
+        @Test
+        @DisplayName("FAILED + 원본 없음 → SOURCE_MISSING, 이벤트 0회, 상태 그대로 FAILED")
+        void failedWithoutSource_returnsSourceMissing() {
+            // given
+            MediaFile failed = failedRow(202L);
+            given(mediaFileRepository.findFailedTempKeys(TRIP_ID, List.of(202L)))
+                    .willReturn(List.of(failed.getTempKey()));
+            given(s3UploadService.exists(failed.getTempKey())).willReturn(false);
+            given(mediaFileRepository.findAllByIdForUpdate(List.of(202L))).willReturn(List.of(failed));
+            stubBuildUrl();
+
+            // when
+            MediaProcessingResponse response = mediaCommandService.reprocess(user, TRIP_KEY, request(202L));
+
+            // then
+            assertThat(response.items()).singleElement()
+                    .extracting(MediaProcessingResponse.Item::status)
+                    .isEqualTo(MediaProcessingResponse.SOURCE_MISSING_STATUS);
+            assertThat(failed.getProcessingStatus()).isEqualTo(ProcessingStatus.FAILED);
+            assertThat(failed.getFailureReason()).isEqualTo("max retry exceeded");
+            verifyNoInteractions(eventPublisher);
+        }
+
+        @Test
+        @DisplayName("PROCESSED·UPLOADED 행 → 변경 없음, 이벤트 0회, 원본 확인도 하지 않는다")
+        void nonFailedRows_areUnchanged() {
+            // given
+            MediaFile processed = v2Row(203L, trip, ProcessingStatus.PROCESSED);
+            MediaFile uploaded = v2Row(204L, trip, ProcessingStatus.UPLOADED);
+            given(mediaFileRepository.findFailedTempKeys(TRIP_ID, List.of(203L, 204L))).willReturn(List.of());
+            given(mediaFileRepository.findAllByIdForUpdate(List.of(203L, 204L)))
+                    .willReturn(List.of(processed, uploaded));
+            stubBuildUrl();
+
+            // when
+            MediaProcessingResponse response = mediaCommandService.reprocess(user, TRIP_KEY, request(203L, 204L));
+
+            // then
+            assertThat(response.items())
+                    .extracting(MediaProcessingResponse.Item::mediaFileId, MediaProcessingResponse.Item::status)
+                    .containsExactly(tuple(203L, "PROCESSED"), tuple(204L, "UPLOADED"));
+            assertThat(response.items().get(0).currentUrl()).isEqualTo(response.items().get(0).finalUrl());
+            assertThat(processed.getProcessingStatus()).isEqualTo(ProcessingStatus.PROCESSED);
+            assertThat(uploaded.getProcessingStatus()).isEqualTo(ProcessingStatus.UPLOADED);
+            verifyNoInteractions(eventPublisher, s3UploadService);
+        }
+
+        @Test
+        @DisplayName("같은 요청 두 번 → 두 번째는 이미 UPLOADED라 이벤트 0회")
+        void sameRequestTwice_secondPublishesNothing() {
+            // given: 두 번째 요청 때는 행이 이미 UPLOADED라 HEAD 대상이 없다
+            MediaFile failed = failedRow(205L);
+            given(mediaFileRepository.findFailedTempKeys(TRIP_ID, List.of(205L)))
+                    .willReturn(List.of(failed.getTempKey()), List.of());
+            given(s3UploadService.exists(failed.getTempKey())).willReturn(true);
+            given(mediaFileRepository.findAllByIdForUpdate(List.of(205L))).willReturn(List.of(failed));
+            stubBuildUrl();
+
+            MediaProcessingResponse first = mediaCommandService.reprocess(user, TRIP_KEY, request(205L));
+
+            // when
+            MediaProcessingResponse second = mediaCommandService.reprocess(user, TRIP_KEY, request(205L));
+
+            // then
+            assertThat(second).isEqualTo(first);
+            assertThat(publishedRegisteredEvents()).hasSize(1);
+            verify(s3UploadService, times(1)).exists(any());
+        }
+
+        @Test
+        @DisplayName("다른 여행 행이 섞임 → ACCESS_DENIED, 어떤 행도 바뀌지 않음")
+        void foreignTripRow_throwsAccessDenied() {
+            // given
+            Trip otherTrip = Trip.builder().tripId(OTHER_TRIP_ID).tripTitle("남의 여행").user(user).build();
+            MediaFile own = failedRow(206L);
+            MediaFile foreign = v2Row(207L, otherTrip, ProcessingStatus.UPLOADED);
+            foreign.markFailed("boom");
+            given(mediaFileRepository.findFailedTempKeys(TRIP_ID, List.of(206L, 207L)))
+                    .willReturn(List.of(own.getTempKey()));
+            given(s3UploadService.exists(own.getTempKey())).willReturn(true);
+            given(mediaFileRepository.findAllByIdForUpdate(List.of(206L, 207L))).willReturn(List.of(own, foreign));
+
+            // when / then
+            assertThatThrownBy(() -> mediaCommandService.reprocess(user, TRIP_KEY, request(206L, 207L)))
+                    .isInstanceOf(CustomException.class)
+                    .extracting(e -> ((CustomException) e).getResultCode())
+                    .isEqualTo(ResultCode.ACCESS_DENIED);
+            assertThat(own.getProcessingStatus()).isEqualTo(ProcessingStatus.FAILED);
+            assertThat(foreign.getProcessingStatus()).isEqualTo(ProcessingStatus.FAILED);
+            verifyNoInteractions(eventPublisher);
+        }
+
+        @Test
+        @DisplayName("행 없음 → NOT_FOUND, tempKey 없는 행 → LEGACY, 중복 id는 한 번만, 응답은 요청 순서")
+        void notFoundLegacyAndDuplicates() {
+            // given
+            MediaFile legacy = MediaFile.builder()
+                    .mediaFileId(208L)
+                    .trip(trip)
+                    .mediaKey("originals/42/a.jpg")
+                    .mediaLink("https://cdn/bucket/originals/42/a.webp")
+                    .processingStatus(ProcessingStatus.FAILED)
+                    .build();
+            given(mediaFileRepository.findFailedTempKeys(TRIP_ID, List.of(999L, 208L))).willReturn(List.of());
+            given(mediaFileRepository.findAllByIdForUpdate(List.of(999L, 208L))).willReturn(List.of(legacy));
+
+            // when
+            MediaProcessingResponse response = mediaCommandService.reprocess(user, TRIP_KEY, request(999L, 208L, 999L));
+
+            // then
+            assertThat(response.items()).containsExactly(
+                    new MediaProcessingResponse.Item(999L, null, null, MediaProcessingResponse.NOT_FOUND_STATUS),
+                    new MediaProcessingResponse.Item(208L, "https://cdn/bucket/originals/42/a.webp",
+                            "https://cdn/bucket/originals/42/a.webp", "LEGACY"));
+            assertThat(legacy.getProcessingStatus()).isEqualTo(ProcessingStatus.FAILED);
+            verifyNoInteractions(eventPublisher, s3UploadService);
+        }
+
+        @Test
+        @DisplayName("HEAD를 모은 뒤 잠금 전에 FAILED가 된 행 → 잠금 안에서 원본을 확인하고 재처리한다")
+        void becameFailedAfterHeadPhase_checksSourceInsideLock() {
+            // given: 사전 조회 시점에는 FAILED가 아니었다
+            MediaFile failed = failedRow(209L);
+            given(mediaFileRepository.findFailedTempKeys(TRIP_ID, List.of(209L))).willReturn(List.of());
+            given(mediaFileRepository.findAllByIdForUpdate(List.of(209L))).willReturn(List.of(failed));
+            given(s3UploadService.exists(failed.getTempKey())).willReturn(true);
+            stubBuildUrl();
+
+            // when
+            MediaProcessingResponse response = mediaCommandService.reprocess(user, TRIP_KEY, request(209L));
+
+            // then
+            assertThat(response.items()).singleElement()
+                    .extracting(MediaProcessingResponse.Item::status)
+                    .isEqualTo("UPLOADED");
+            assertThat(publishedRegisteredEvents()).hasSize(1);
         }
     }
 

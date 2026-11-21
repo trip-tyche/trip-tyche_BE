@@ -9,6 +9,9 @@ import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
 
 class MediaFileTest {
 
@@ -154,5 +157,47 @@ class MediaFileTest {
         .isInstanceOf(CustomException.class)
         .satisfies(ex -> assertThat(((CustomException) ex).getResultCode())
             .isEqualTo(ResultCode.INVALID_MEDIA_STATE));
+  }
+
+
+  @Test
+  @DisplayName("restartProcessing: FAILED → UPLOADED, failureReason은 null로 리셋된다")
+  void restartProcessing_fromFailed_success() {
+    mediaFile.markUploaded();
+    mediaFile.markFailed("worker crash");
+
+    mediaFile.restartProcessing();
+
+    assertThat(mediaFile.getProcessingStatus()).isEqualTo(ProcessingStatus.UPLOADED);
+    assertThat(mediaFile.getFailureReason()).isNull();
+  }
+
+  @Test
+  @DisplayName("restartProcessing 뒤 워커 결과로 UPLOADED → PROCESSED 정상 전이")
+  void restartProcessing_thenMarkProcessed_success() {
+    mediaFile.markUploaded();
+    mediaFile.markFailed("worker crash");
+    mediaFile.restartProcessing();
+
+    mediaFile.markProcessed(LocalDateTime.now());
+
+    assertThat(mediaFile.getProcessingStatus()).isEqualTo(ProcessingStatus.PROCESSED);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @NullSource
+  @EnumSource(value = ProcessingStatus.class, names = "FAILED", mode = EnumSource.Mode.EXCLUDE)
+  @DisplayName("restartProcessing: FAILED가 아니면 INVALID_MEDIA_STATE 예외가 발생하고 상태는 그대로다")
+  void restartProcessing_fromNonFailed_throwsException(ProcessingStatus status) {
+    MediaFile mf = MediaFile.builder()
+        .mediaKey("test-key-3")
+        .processingStatus(status)
+        .build();
+
+    assertThatThrownBy(mf::restartProcessing)
+        .isInstanceOf(CustomException.class)
+        .satisfies(ex -> assertThat(((CustomException) ex).getResultCode())
+            .isEqualTo(ResultCode.INVALID_MEDIA_STATE));
+    assertThat(mf.getProcessingStatus()).isEqualTo(status);
   }
 }

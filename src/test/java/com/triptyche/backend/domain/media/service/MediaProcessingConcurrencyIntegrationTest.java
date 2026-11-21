@@ -6,6 +6,7 @@ import static org.mockito.BDDMockito.given;
 
 import com.triptyche.backend.domain.media.dto.MediaProcessingRequest;
 import com.triptyche.backend.domain.media.dto.MediaProcessingResponse;
+import com.triptyche.backend.domain.media.dto.MediaReprocessRequest;
 import com.triptyche.backend.domain.media.event.MediaFileRegisteredEvent;
 import com.triptyche.backend.domain.media.model.MediaFile;
 import com.triptyche.backend.domain.media.model.ProcessingStatus;
@@ -19,8 +20,10 @@ import com.triptyche.backend.domain.user.repository.UserRepository;
 import com.triptyche.backend.global.redis.ImageProcessingPublisher;
 import com.triptyche.backend.global.redis.UnlocatedMediaHashRepository;
 import com.triptyche.backend.global.s3.S3KeyResolver;
+import com.triptyche.backend.global.s3.S3UploadService;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -45,10 +48,11 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * 처리 요청 동시성 테스트. 두 트랜잭션을 실제로 겹쳐야 하므로 클래스에 @Transactional을 붙이지 않고 데이터를 직접 지운다.
+ * 처리 요청·재처리 동시성 테스트. 두 트랜잭션을 실제로 겹쳐야 하므로 클래스에 @Transactional을 붙이지 않고 데이터를 직접 지운다.
  *
  * <p>먼저 온 요청(A)이 행 잠금을 잡은 채 커밋 전에 멈추고, 그동안 같은 id로 두 번째 요청(B)을 보낸다.
- * 잠금이 없다면 B는 아직 null인 상태를 읽고 한 번 더 등록한다. 잠금이 있으면 B는 A의 커밋까지 기다린 뒤 UPLOADED를 본다.
+ * 잠금이 없다면 B는 A가 바꾸기 전 상태를 읽고 한 번 더 등록한다(잠금 조회를 findAllById로 바꾸면 이벤트 2회로 실패한다).
+ * 잠금이 있으면 B는 A의 커밋까지 기다린 뒤 바뀐 상태(UPLOADED)를 보고 현재 값만 돌려준다.
  */
 @SpringBootTest
 @ActiveProfiles("local")
@@ -71,6 +75,8 @@ class MediaProcessingConcurrencyIntegrationTest {
 
   @MockBean
   private S3KeyResolver s3KeyResolver;
+  @MockBean
+  private S3UploadService s3UploadService;
   // 실제 Redis 스트림에 XADD하지 않도록 막는다. 발행 횟수는 CommittedRegisteredEvents로 센다.
   @MockBean
   private ImageProcessingPublisher imageProcessingPublisher;
@@ -85,7 +91,6 @@ class MediaProcessingConcurrencyIntegrationTest {
 
   private User owner;
   private Trip trip;
-  private MediaFile mediaFile;
 
   @TestConfiguration
   static class Config {
@@ -115,13 +120,6 @@ class MediaProcessingConcurrencyIntegrationTest {
         .user(owner).tripTitle("동시성 여행").country("한국")
         .startDate(LocalDate.of(2024, 1, 1)).endDate(LocalDate.of(2024, 1, 3))
         .hashtags("test").status(TripStatus.CONFIRMED).build());
-    mediaFile = mediaFileRepository.save(MediaFile.builder()
-        .trip(trip)
-        .mediaType("image/webp")
-        .mediaKey("processed/" + trip.getTripId() + "/same.webp")
-        .tempKey("temp/" + trip.getTripId() + "/same.jpg")
-        .finalKey("processed/" + trip.getTripId() + "/same.webp")
-        .build());
   }
 
   @AfterEach
@@ -133,9 +131,50 @@ class MediaProcessingConcurrencyIntegrationTest {
   }
 
   @Test
-  @DisplayName("같은 id를 두 스레드가 동시에 요청 → 나중 요청은 잠금에서 기다리고, 이벤트는 1회, 둘 다 예외 없음")
-  void concurrentSameId_publishesOnce() throws Exception {
-    // given: 첫 buildUrl 호출(= A가 잠금을 잡고 등록하는 중)에서 A를 붙잡아 둔다
+  @DisplayName("처리 요청: 같은 id를 두 스레드가 동시에 요청 → 나중 요청은 잠금에서 기다리고, 이벤트 1회, 둘 다 예외 없음")
+  void requestProcessing_concurrentSameId_publishesOnce() throws Exception {
+    MediaFile mf = saveV2Row(null);
+    MediaProcessingRequest request = new MediaProcessingRequest(List.of(
+        new MediaProcessingRequest.Item(mf.getMediaFileId(), "2024-01-01T12:00:00", 37.5, 127.0)));
+
+    List<MediaProcessingResponse> responses = runWhileFirstHoldsLock(
+        () -> mediaCommandService.requestProcessing(owner, trip.getTripKey(), request));
+
+    assertPublishedOnceAndSameResponse(mf, responses);
+  }
+
+  @Test
+  @DisplayName("재처리: 같은 FAILED id를 두 스레드가 동시에 요청 → 나중 요청은 잠금 뒤 UPLOADED를 보고, 이벤트 1회")
+  void reprocess_concurrentSameId_publishesOnce() throws Exception {
+    MediaFile mf = saveV2Row(ProcessingStatus.FAILED);
+    given(s3UploadService.exists(mf.getTempKey())).willReturn(true);
+    MediaReprocessRequest request = new MediaReprocessRequest(List.of(mf.getMediaFileId()));
+
+    List<MediaProcessingResponse> responses = runWhileFirstHoldsLock(
+        () -> mediaCommandService.reprocess(owner, trip.getTripKey(), request));
+
+    assertPublishedOnceAndSameResponse(mf, responses);
+    assertThat(mediaFileRepository.findById(mf.getMediaFileId()).orElseThrow().getFailureReason()).isNull();
+  }
+
+  private MediaFile saveV2Row(ProcessingStatus status) {
+    return mediaFileRepository.save(MediaFile.builder()
+        .trip(trip)
+        .mediaType("image/webp")
+        .mediaKey("processed/" + trip.getTripId() + "/same.webp")
+        .tempKey("temp/" + trip.getTripId() + "/same.jpg")
+        .finalKey("processed/" + trip.getTripId() + "/same.webp")
+        .processingStatus(status)
+        .failureReason(status == ProcessingStatus.FAILED ? "max retry exceeded" : null)
+        .build());
+  }
+
+  /**
+   * 첫 buildUrl 호출에서 A를 붙잡는다. 두 서비스 모두 행 잠금 뒤에만 buildUrl을 부르므로 이때 A는 잠금을 쥐고 커밋 전이다.
+   * B를 보낸 뒤 B가 DB 잠금 대기로 멈춰 있는지 확인하고 A를 놓아 준다.
+   */
+  private List<MediaProcessingResponse> runWhileFirstHoldsLock(Callable<MediaProcessingResponse> call)
+      throws Exception {
     CountDownLatch firstHoldsLock = new CountDownLatch(1);
     CountDownLatch releaseFirst = new CountDownLatch(1);
     AtomicBoolean first = new AtomicBoolean(true);
@@ -147,44 +186,42 @@ class MediaProcessingConcurrencyIntegrationTest {
       return "https://mock-url.com/" + inv.getArgument(0);
     });
 
-    MediaProcessingRequest request = new MediaProcessingRequest(List.of(
-        new MediaProcessingRequest.Item(mediaFile.getMediaFileId(), "2024-01-01T12:00:00", 37.5, 127.0)));
     ExecutorService executor = Executors.newFixedThreadPool(2);
     AtomicReference<Thread> threadB = new AtomicReference<>();
-
     try {
-      // when
-      Future<MediaProcessingResponse> a = executor.submit(
-          () -> mediaCommandService.requestProcessing(owner, trip.getTripKey(), request));
+      Future<MediaProcessingResponse> a = executor.submit(call);
       assertThat(firstHoldsLock.await(5, TimeUnit.SECONDS)).isTrue();
 
       Future<MediaProcessingResponse> b = executor.submit(() -> {
         threadB.set(Thread.currentThread());
-        return mediaCommandService.requestProcessing(owner, trip.getTripKey(), request);
+        return call.call();
       });
 
-      // then: A가 잠금을 쥐고 있는 동안 B는 끝나지 못하고 DB 잠금 대기 상태여야 한다
+      // A가 잠금을 쥐고 있는 동안 B는 끝나지 못하고 DB 잠금 대기 상태여야 한다
       TimeUnit.MILLISECONDS.sleep(HOLD_MILLIS);
       assertThat(b.isDone()).isFalse();
       assertThat(threadB.get().getState()).isIn(Thread.State.WAITING, Thread.State.TIMED_WAITING);
       assertThat(committedEvents.events).isEmpty();
 
       releaseFirst.countDown();
-      MediaProcessingResponse responseA = a.get(5, TimeUnit.SECONDS);
-      MediaProcessingResponse responseB = b.get(5, TimeUnit.SECONDS);
-
-      assertThat(responseA.items()).singleElement()
-          .extracting(MediaProcessingResponse.Item::status).isEqualTo("UPLOADED");
-      assertThat(responseB).isEqualTo(responseA);
-      assertThat(committedEvents.events)
-          .singleElement()
-          .extracting(MediaFileRegisteredEvent::mediaFileId)
-          .isEqualTo(mediaFile.getMediaFileId());
-      assertThat(mediaFileRepository.findById(mediaFile.getMediaFileId()).orElseThrow().getProcessingStatus())
-          .isEqualTo(ProcessingStatus.UPLOADED);
+      return List.of(a.get(5, TimeUnit.SECONDS), b.get(5, TimeUnit.SECONDS));
     } finally {
       releaseFirst.countDown();
       executor.shutdownNow();
     }
+  }
+
+  private void assertPublishedOnceAndSameResponse(MediaFile mf, List<MediaProcessingResponse> responses) {
+    MediaProcessingResponse responseA = responses.get(0);
+    MediaProcessingResponse responseB = responses.get(1);
+    assertThat(responseA.items()).singleElement()
+        .extracting(MediaProcessingResponse.Item::status).isEqualTo("UPLOADED");
+    assertThat(responseB).isEqualTo(responseA);
+    assertThat(committedEvents.events)
+        .singleElement()
+        .extracting(MediaFileRegisteredEvent::mediaFileId)
+        .isEqualTo(mf.getMediaFileId());
+    assertThat(mediaFileRepository.findById(mf.getMediaFileId()).orElseThrow().getProcessingStatus())
+        .isEqualTo(ProcessingStatus.UPLOADED);
   }
 }

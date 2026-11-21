@@ -6,6 +6,7 @@ import com.triptyche.backend.domain.media.dto.MediaLocationEditRequest;
 import com.triptyche.backend.domain.media.dto.MediaUploadRequest;
 import com.triptyche.backend.domain.media.dto.MediaProcessingRequest;
 import com.triptyche.backend.domain.media.dto.MediaProcessingResponse;
+import com.triptyche.backend.domain.media.dto.MediaReprocessRequest;
 import com.triptyche.backend.domain.media.dto.TripMediaListResponse;
 import com.triptyche.backend.domain.media.dto.UnlocatedMediaResponse;
 import com.triptyche.backend.domain.media.dto.UploadStatusResponse;
@@ -119,6 +120,16 @@ public class MediaMetadataController {
           @PathVariable String tripKey,
           @Valid @RequestBody MediaProcessingRequest request) {
     return RestResponse.success(mediaCommandService.requestProcessing(user, tripKey, request));
+  }
+
+  @Tag(name = "3. 여행등록 페이지 API")
+  @Operation(summary = "FAILED 미디어 재처리", description = "FAILED 행을 UPLOADED로 되돌리고 워커에 다시 enqueue. temp/ 원본이 없으면 SOURCE_MISSING.")
+  @PostMapping("/reprocess")
+  public RestResponse<MediaProcessingResponse> reprocess(
+          @CurrentUser User user,
+          @PathVariable String tripKey,
+          @Valid @RequestBody MediaReprocessRequest request) {
+    return RestResponse.success(mediaCommandService.reprocess(user, tripKey, request));
   }
 
   @Tag(name = "3. 여행등록 페이지 API")

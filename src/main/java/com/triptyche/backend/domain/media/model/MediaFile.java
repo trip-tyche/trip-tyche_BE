@@ -134,6 +134,15 @@ public class MediaFile {
     this.failureReason = reason;
   }
 
+  /** 실패한 사진을 다시 처리 대기로 돌린다. 워커 결과는 평소처럼 UPLOADED에서 PROCESSED로 전이한다. */
+  public void restartProcessing() {
+    if (processingStatus != ProcessingStatus.FAILED) {
+      throw new CustomException(ResultCode.INVALID_MEDIA_STATE);
+    }
+    this.processingStatus = ProcessingStatus.UPLOADED;
+    this.failureReason = null;
+  }
+
   public void updateMediaLink(String mediaLink) {
     this.mediaLink = mediaLink;
   }

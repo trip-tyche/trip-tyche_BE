@@ -84,6 +84,20 @@ public interface MediaFileRepository extends JpaRepository<MediaFile, Long> {
   List<MediaFile> findAllByIdForUpdate(@Param("ids") Collection<Long> ids);
 
   /**
+   * 재처리 전 원본 확인(HEAD)용. 잠금 전에 읽으므로 엔티티가 아니라 키만 읽는다.
+   * 엔티티를 먼저 읽으면 뒤의 잠금 조회가 영속성 컨텍스트의 옛 상태를 돌려준다.
+   */
+  @Query("""
+          SELECT m.tempKey
+          FROM MediaFile m
+          WHERE m.trip.tripId = :tripId
+            AND m.mediaFileId IN :ids
+            AND m.processingStatus = com.triptyche.backend.domain.media.model.ProcessingStatus.FAILED
+            AND m.tempKey IS NOT NULL
+          """)
+  List<String> findFailedTempKeys(@Param("tripId") Long tripId, @Param("ids") Collection<Long> ids);
+
+  /**
    * 여행별 표지 사진 1장. 처리 완료(media_link IS NOT NULL)된 사진 중
    * 날짜 없음(NULL·1980 기본값)을 뒤로 보내고 record_date, media_file_id 순으로 첫 행을 고른다.
    */

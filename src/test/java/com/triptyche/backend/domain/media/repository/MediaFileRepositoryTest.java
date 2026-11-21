@@ -386,6 +386,39 @@ class MediaFileRepositoryTest {
     }
 
     @Nested
+    @DisplayName("findFailedTempKeys()")
+    class FindFailedTempKeys {
+
+        private MediaFile persistV2Row(Trip t, String name, ProcessingStatus status, String tempKey) {
+            return tem.persist(MediaFile.builder()
+                    .trip(t)
+                    .mediaKey("processed/" + name + ".webp")
+                    .tempKey(tempKey)
+                    .finalKey("processed/" + name + ".webp")
+                    .processingStatus(status)
+                    .build());
+        }
+
+        @Test
+        @DisplayName("요청 id 중 해당 여행의 FAILED이면서 tempKey가 있는 행의 tempKey만 돌려준다")
+        void returnsOnlyFailedTempKeysOfTrip() {
+            MediaFile failed = persistV2Row(trip, "f", ProcessingStatus.FAILED, "temp/f.jpg");
+            MediaFile uploaded = persistV2Row(trip, "u", ProcessingStatus.UPLOADED, "temp/u.jpg");
+            MediaFile failedLegacy = persistV2Row(trip, "l", ProcessingStatus.FAILED, null);
+            MediaFile failedOtherTrip = persistV2Row(otherTrip, "o", ProcessingStatus.FAILED, "temp/o.jpg");
+            persistV2Row(trip, "n", ProcessingStatus.FAILED, "temp/n.jpg"); // 요청하지 않은 id
+            tem.flush();
+            tem.clear();
+
+            List<String> keys = mediaFileRepository.findFailedTempKeys(trip.getTripId(), List.of(
+                    failed.getMediaFileId(), uploaded.getMediaFileId(),
+                    failedLegacy.getMediaFileId(), failedOtherTrip.getMediaFileId()));
+
+            assertThat(keys).containsExactly("temp/f.jpg");
+        }
+    }
+
+    @Nested
     @DisplayName("findStatRowsByTripIds()")
     class FindStatRowsByTripIds {
 
