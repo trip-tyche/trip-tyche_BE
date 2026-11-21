@@ -12,8 +12,6 @@ import com.triptyche.backend.domain.media.repository.MediaFileRepository;
 import com.triptyche.backend.domain.trip.model.Trip;
 import com.triptyche.backend.domain.trip.service.TripAccessGuard;
 import com.triptyche.backend.domain.user.model.User;
-import com.triptyche.backend.global.common.ResultCode;
-import com.triptyche.backend.global.exception.CustomException;
 import com.triptyche.backend.global.s3.PresignedURLService;
 import com.triptyche.backend.global.s3.PresignedURLService.PresignedPut;
 import com.triptyche.backend.global.s3.S3KeyResolver;
@@ -30,7 +28,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -75,25 +72,11 @@ public class MediaPresignService {
 
             Long duplicateOf = key == null ? null : seen.get(key);
             if (duplicateOf != null) {
-                presignedUrls.add(new PresignedUrl(null, null, null, null, null, null, null, true, duplicateOf));
+                presignedUrls.add(PresignedUrl.duplicateOf(duplicateOf));
                 continue;
             }
 
-            String uuid = UUID.randomUUID().toString();
-            String extension = MediaUploadPolicy.extensionOf(file.fileName());
-            String tempKey = S3KeyResolver.buildTempKey(trip.getTripId(), uuid, extension);
-            String finalKey = S3KeyResolver.buildFinalKey(trip.getTripId(), uuid);
-
-            MediaFile mf = MediaFile.builder()
-                    .trip(trip)
-                    .mediaType("image/webp")
-                    .mediaKey(finalKey)
-                    .tempKey(tempKey)
-                    .finalKey(finalKey)
-                    .contentType(MediaUploadPolicy.resolveContentType(file))
-                    .originalSize(file.size())
-                    .build();
-            MediaFile saved = mediaFileRepository.save(mf);
+            MediaFile saved = mediaFileRepository.save(newRow(trip, file));
             if (key != null) {
                 seen.put(key, saved.getMediaFileId());
             }
@@ -111,14 +94,7 @@ public class MediaPresignService {
         Trip trip = tripAccessGuard.validateAccessibleTripByKey(tripKey, user);
 
         List<Long> ids = request.mediaFileIds().stream().distinct().toList();
-        Map<Long, MediaFile> byId = mediaFileRepository.findAllById(ids).stream()
-                .collect(Collectors.toMap(MediaFile::getMediaFileId, Function.identity()));
-
-        byId.values().forEach(mf -> {
-            if (!mf.getTrip().getTripId().equals(trip.getTripId())) {
-                throw new CustomException(ResultCode.ACCESS_DENIED);
-            }
-        });
+        Map<Long, MediaFile> byId = MediaFileRows.byIdInTrip(mediaFileRepository.findAllById(ids), trip);
 
         List<PresignedUrl> presignedUrls = new ArrayList<>();
         List<Skipped> skipped = new ArrayList<>();
@@ -159,6 +135,21 @@ public class MediaPresignService {
                     }
                 });
         return existing;
+    }
+
+    private MediaFile newRow(Trip trip, PresignedUrlCreateRequest.FileInfo file) {
+        String uuid = UUID.randomUUID().toString();
+        String extension = MediaUploadPolicy.extensionOf(file.fileName());
+        String finalKey = S3KeyResolver.buildFinalKey(trip.getTripId(), uuid);
+        return MediaFile.builder()
+                .trip(trip)
+                .mediaType("image/webp")
+                .mediaKey(finalKey)
+                .tempKey(S3KeyResolver.buildTempKey(trip.getTripId(), uuid, extension))
+                .finalKey(finalKey)
+                .contentType(MediaUploadPolicy.resolveContentType(file))
+                .originalSize(file.size())
+                .build();
     }
 
     /**

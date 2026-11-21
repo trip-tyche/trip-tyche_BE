@@ -261,7 +261,7 @@ public class MediaCommandService {
     Map<Long, MediaProcessingRequest.Item> requested = new LinkedHashMap<>();
     request.items().forEach(item -> requested.putIfAbsent(item.mediaFileId(), item));
 
-    Map<Long, MediaFile> byId = lockTripMediaFiles(requested.keySet(), trip);
+    Map<Long, MediaFile> byId = lockInTrip(requested.keySet(), trip);
     List<PinPoint> existingPinPoints = pinPointService.findAllByTripId(trip.getTripId());
 
     List<MediaProcessingResponse.Item> items = requested.values().stream()
@@ -293,10 +293,13 @@ public class MediaCommandService {
     mediaFileRepository.findFailedTempKeys(trip.getTripId(), ids)
             .forEach(key -> sourceExists.put(key, s3UploadService.exists(key)));
 
-    Map<Long, MediaFile> byId = lockTripMediaFiles(ids, trip);
+    Map<Long, MediaFile> byId = lockInTrip(ids, trip);
 
     List<MediaProcessingResponse.Item> items = ids.stream()
-            .map(id -> byId.containsKey(id) ? reprocessRow(byId.get(id), sourceExists) : notFoundItem(id))
+            .map(id -> {
+              MediaFile mf = byId.get(id);
+              return mf == null ? notFoundItem(id) : reprocessRow(mf, sourceExists);
+            })
             .toList();
 
     return new MediaProcessingResponse(items);
@@ -309,28 +312,19 @@ public class MediaCommandService {
     }
     // HEAD를 모은 뒤 잠금 전에 FAILED가 된 행은 여기서 확인한다.
     if (!sourceExists.computeIfAbsent(mf.getTempKey(), s3UploadService::exists)) {
-      MediaProcessingResponse.Item current = currentItem(mf);
-      return new MediaProcessingResponse.Item(
-              mf.getMediaFileId(), current.currentUrl(), current.finalUrl(),
-              MediaProcessingResponse.SOURCE_MISSING_STATUS);
+      return v2Item(mf, MediaProcessingResponse.SOURCE_MISSING_STATUS);
     }
 
     mf.restartProcessing();
-    eventPublisher.publishEvent(
-            MediaFileRegisteredEvent.v2(mf.getMediaFileId(), mf.getTempKey(), mf.getFinalKey()));
+    publishRegistered(mf);
     return currentItem(mf);
   }
 
   /**
-   * 행 잠금으로 읽는다. 나중에 온 요청은 먼저 온 요청의 커밋을 기다린 뒤 바뀐 상태를 본다.
-   * 다른 여행의 행이 하나라도 섞이면 클라이언트 버그로 보고 요청 전체를 거부한다.
+   * 행 잠금(id 오름차순)으로 읽는다. 나중에 온 요청은 먼저 온 요청의 커밋을 기다린 뒤 바뀐 상태를 본다.
    */
-  private Map<Long, MediaFile> lockTripMediaFiles(Collection<Long> ids, Trip trip) {
-    List<MediaFile> rows = mediaFileRepository.findAllByIdForUpdate(ids);
-    if (rows.stream().anyMatch(mf -> !mf.getTrip().getTripId().equals(trip.getTripId()))) {
-      throw new CustomException(ResultCode.ACCESS_DENIED);
-    }
-    return rows.stream().collect(Collectors.toMap(MediaFile::getMediaFileId, mf -> mf));
+  private Map<Long, MediaFile> lockInTrip(Collection<Long> ids, Trip trip) {
+    return MediaFileRows.byIdInTrip(mediaFileRepository.findAllByIdForUpdate(ids), trip);
   }
 
   private void register(MediaFile mf, MediaProcessingRequest.Item reqItem, Trip trip,
@@ -342,7 +336,11 @@ public class MediaCommandService {
     mf.updateLocation(reqItem.latitude(), reqItem.longitude(), pinPoint);
     mf.updateMediaLink(s3KeyResolver.buildUrl(mf.getTempKey()));
     mf.markUploaded();
+    publishRegistered(mf);
+  }
 
+  /** 워커 enqueue는 ImageProcessingPublisher가 커밋 뒤(AFTER_COMMIT)에 한다. 롤백되면 나가지 않는다. */
+  private void publishRegistered(MediaFile mf) {
     eventPublisher.publishEvent(
             MediaFileRegisteredEvent.v2(mf.getMediaFileId(), mf.getTempKey(), mf.getFinalKey()));
   }
@@ -351,20 +349,23 @@ public class MediaCommandService {
     return new MediaProcessingResponse.Item(mediaFileId, null, null, MediaProcessingResponse.NOT_FOUND_STATUS);
   }
 
-  /**
-   * 행의 현재 상태를 응답 항목으로 옮긴다.
-   * v1·시드 행(tempKey 없음)은 LEGACY, PROCESSED는 임시 원본에 기대지 않도록 currentUrl도 변환본 URL이다.
-   */
+  /** 행의 현재 상태를 응답 항목으로 옮긴다. v1·시드 행(tempKey 없음)은 LEGACY이고 두 URL 모두 mediaLink다. */
   private MediaProcessingResponse.Item currentItem(MediaFile mf) {
     if (mf.getTempKey() == null) {
       return new MediaProcessingResponse.Item(
               mf.getMediaFileId(), mf.getMediaLink(), mf.getMediaLink(), UploadStatusResponse.LEGACY_STATUS);
     }
     ProcessingStatus status = mf.getProcessingStatus();
+    return v2Item(mf, status == null ? null : status.name());
+  }
+
+  /** v2 행의 URL 규칙. PROCESSED는 임시 원본에 기대지 않도록 currentUrl도 변환본 URL이다. */
+  private MediaProcessingResponse.Item v2Item(MediaFile mf, String status) {
     String finalUrl = s3KeyResolver.buildUrl(mf.getFinalKey());
-    String currentUrl = status == ProcessingStatus.PROCESSED ? finalUrl : s3KeyResolver.buildUrl(mf.getTempKey());
-    return new MediaProcessingResponse.Item(
-            mf.getMediaFileId(), currentUrl, finalUrl, status == null ? null : status.name());
+    String currentUrl = mf.getProcessingStatus() == ProcessingStatus.PROCESSED
+            ? finalUrl
+            : s3KeyResolver.buildUrl(mf.getTempKey());
+    return new MediaProcessingResponse.Item(mf.getMediaFileId(), currentUrl, finalUrl, status);
   }
 
 }

@@ -21,5 +21,8 @@ public record PresignedUrlResponse(
       Long duplicateOfMediaFileId
   ) {
 
+    public static PresignedUrl duplicateOf(Long existingMediaFileId) {
+      return new PresignedUrl(null, null, null, null, null, null, null, true, existingMediaFileId);
+    }
   }
 }

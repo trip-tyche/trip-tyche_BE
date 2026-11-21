@@ -197,10 +197,11 @@ class MediaProcessingConcurrencyIntegrationTest {
         return call.call();
       });
 
-      // A가 잠금을 쥐고 있는 동안 B는 끝나지 못하고 DB 잠금 대기 상태여야 한다
+      // A가 잠금을 쥐고 있는 동안 B는 끝나지 못하고 DB 잠금 대기 상태여야 한다.
+      // 고정 sleep 한 번으로 보면 느린 머신에서 B가 아직 잠금에 닿지 않아(RUNNABLE) 깨질 수 있어, 대기 상태가 될 때까지 기다린다.
+      assertThat(awaitBlocked(threadB, b)).isTrue();
       TimeUnit.MILLISECONDS.sleep(HOLD_MILLIS);
       assertThat(b.isDone()).isFalse();
-      assertThat(threadB.get().getState()).isIn(Thread.State.WAITING, Thread.State.TIMED_WAITING);
       assertThat(committedEvents.events).isEmpty();
 
       releaseFirst.countDown();
@@ -209,6 +210,18 @@ class MediaProcessingConcurrencyIntegrationTest {
       releaseFirst.countDown();
       executor.shutdownNow();
     }
+  }
+
+  private boolean awaitBlocked(AtomicReference<Thread> thread, Future<?> future) throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (System.nanoTime() < deadline && !future.isDone()) {
+      Thread t = thread.get();
+      if (t != null && (t.getState() == Thread.State.WAITING || t.getState() == Thread.State.TIMED_WAITING)) {
+        return true;
+      }
+      TimeUnit.MILLISECONDS.sleep(10);
+    }
+    return false;
   }
 
   private void assertPublishedOnceAndSameResponse(MediaFile mf, List<MediaProcessingResponse> responses) {
