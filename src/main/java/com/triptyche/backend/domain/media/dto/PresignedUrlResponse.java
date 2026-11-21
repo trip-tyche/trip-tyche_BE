@@ -6,6 +6,9 @@ public record PresignedUrlResponse(
     List<PresignedUrl> presignedUrls
 ) {
 
+  /**
+   * 중복 항목(duplicate=true)은 행을 만들지 않고 서명도 하지 않으므로 duplicateOfMediaFileId 외의 값이 null이다.
+   */
   public record PresignedUrl(
       Long mediaFileId,
       String fileKey,
@@ -13,7 +16,9 @@ public record PresignedUrlResponse(
       String finalKey,
       String presignedPutUrl,
       String expiresAt,
-      String contentType
+      String contentType,
+      Boolean duplicate,
+      Long duplicateOfMediaFileId
   ) {
 
   }

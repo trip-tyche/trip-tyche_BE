@@ -1,11 +1,13 @@
 package com.triptyche.backend.domain.media.repository;
 
+import com.triptyche.backend.domain.media.dto.DuplicateCandidateRow;
 import com.triptyche.backend.domain.media.dto.MediaFileSummary;
 import com.triptyche.backend.domain.media.dto.MediaFileDetailResponse;
 import com.triptyche.backend.domain.media.dto.MediaStatRow;
 import com.triptyche.backend.domain.media.dto.TripCoverRow;
 import com.triptyche.backend.domain.media.dto.TripPhotoCountRow;
 import com.triptyche.backend.domain.media.model.MediaFile;
+import com.triptyche.backend.domain.media.model.ProcessingStatus;
 import com.triptyche.backend.domain.trip.model.Trip;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
@@ -197,4 +199,22 @@ public interface MediaFileRepository extends JpaRepository<MediaFile, Long> {
             AND m.createdAt < :threshold
           """)
   List<MediaFile> findOrphans(@Param("threshold") LocalDateTime threshold);
+
+  /**
+   * presign 중복 검사용. sizes × recordDates 교차 후보를 한 번에 가져오고, (size, recordDate) 쌍 맞추기는 서비스가 한다.
+   * idx_media_file_trip_id_record_date(trip_id, record_date)를 탄다.
+   */
+  @Query("""
+          SELECT m.mediaFileId AS mediaFileId, m.originalSize AS originalSize, m.recordDate AS recordDate
+          FROM MediaFile m
+          WHERE m.trip.tripId = :tripId
+            AND m.originalSize IN :sizes
+            AND m.recordDate IN :recordDates
+            AND m.processingStatus IN :statuses
+          """)
+  List<DuplicateCandidateRow> findDuplicateCandidates(
+          @Param("tripId") Long tripId,
+          @Param("sizes") Collection<Long> sizes,
+          @Param("recordDates") Collection<LocalDateTime> recordDates,
+          @Param("statuses") Collection<ProcessingStatus> statuses);
 }

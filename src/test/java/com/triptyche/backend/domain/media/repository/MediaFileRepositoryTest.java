@@ -3,6 +3,7 @@ package com.triptyche.backend.domain.media.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 
+import com.triptyche.backend.domain.media.dto.DuplicateCandidateRow;
 import com.triptyche.backend.domain.media.dto.MediaStatRow;
 import com.triptyche.backend.domain.media.dto.TripCoverRow;
 import com.triptyche.backend.domain.media.dto.TripPhotoCountRow;
@@ -15,6 +16,7 @@ import com.triptyche.backend.domain.user.model.User;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -468,6 +470,88 @@ class MediaFileRepositoryTest {
                     new MediaStatRow(trip.getTripId(), null, null, null));
             assertThat(a1.getMediaFileId()).isLessThan(b1.getMediaFileId());
             assertThat(b1.getMediaFileId()).isLessThan(a2.getMediaFileId());
+        }
+    }
+    @Nested
+    @DisplayName("findDuplicateCandidates()")
+    class FindDuplicateCandidates {
+
+        private static final long SIZE = 2_000_000L;
+        private final LocalDateTime shotAt = LocalDateTime.of(2025, 1, 5, 12, 0, 1);
+        private final List<ProcessingStatus> targetStatuses =
+                List.of(ProcessingStatus.UPLOADED, ProcessingStatus.PROCESSING, ProcessingStatus.PROCESSED);
+
+        private MediaFile persistUpload(Trip t, String key, Long size, LocalDateTime recordDate,
+                ProcessingStatus status) {
+            return tem.persist(MediaFile.builder()
+                    .trip(t)
+                    .mediaKey("processed/" + key + ".webp")
+                    .tempKey("temp/" + key + ".jpg")
+                    .finalKey("processed/" + key + ".webp")
+                    .mediaType("image/webp")
+                    .contentType("image/jpeg")
+                    .originalSize(size)
+                    .recordDate(recordDate)
+                    .processingStatus(status)
+                    .build());
+        }
+
+        private List<Long> findIds(Collection<Long> sizes, Collection<LocalDateTime> recordDates) {
+            return mediaFileRepository.findDuplicateCandidates(trip.getTripId(), sizes, recordDates, targetStatuses)
+                    .stream().map(DuplicateCandidateRow::getMediaFileId).toList();
+        }
+
+        @Test
+        @DisplayName("같은 여행의 UPLOADED·PROCESSING·PROCESSED 행만 돌려준다(FAILED·미등록·다른 여행 제외)")
+        void returnsOnlyRegisteredRowsOfTrip() {
+            MediaFile uploaded = persistUpload(trip, "up", SIZE, shotAt, ProcessingStatus.UPLOADED);
+            MediaFile processing = persistUpload(trip, "ing", SIZE, shotAt, ProcessingStatus.PROCESSING);
+            MediaFile processed = persistUpload(trip, "done", SIZE, shotAt, ProcessingStatus.PROCESSED);
+            persistUpload(trip, "failed", SIZE, shotAt, ProcessingStatus.FAILED);
+            persistUpload(trip, "unregistered", SIZE, shotAt, null);
+            persistUpload(otherTrip, "other", SIZE, shotAt, ProcessingStatus.PROCESSED);
+            tem.flush();
+            tem.clear();
+
+            assertThat(findIds(List.of(SIZE), List.of(shotAt))).containsExactlyInAnyOrder(
+                    uploaded.getMediaFileId(), processing.getMediaFileId(), processed.getMediaFileId());
+        }
+
+        @Test
+        @DisplayName("크기만 같거나 날짜만 같은 행은 돌려주지 않는다")
+        void sizeOnlyOrDateOnly_notReturned() {
+            persistUpload(trip, "size-only", SIZE, shotAt.plusSeconds(1), ProcessingStatus.PROCESSED);
+            persistUpload(trip, "date-only", SIZE + 1, shotAt, ProcessingStatus.PROCESSED);
+            persistUpload(trip, "no-size", null, shotAt, ProcessingStatus.PROCESSED);
+            tem.flush();
+            tem.clear();
+
+            assertThat(findIds(List.of(SIZE), List.of(shotAt))).isEmpty();
+        }
+
+        @Test
+        @DisplayName("파일 수와 무관하게 쿼리 1회, sizes × recordDates 교차 후보와 필드 값을 돌려준다")
+        void singleQuery_returnsCrossCandidatesWithFields() {
+            LocalDateTime otherShot = shotAt.plusHours(1);
+            MediaFile a = persistUpload(trip, "a", SIZE, shotAt, ProcessingStatus.PROCESSED);
+            // 요청 쌍은 (SIZE, shotAt), (SIZE + 1, otherShot)이지만 교차 후보 (SIZE, otherShot)도 나온다. 쌍 맞추기는 서비스 몫.
+            MediaFile cross = persistUpload(trip, "cross", SIZE, otherShot, ProcessingStatus.PROCESSED);
+            tem.flush();
+            tem.clear();
+
+            Statistics stats = getStatistics();
+            stats.clear();
+
+            List<DuplicateCandidateRow> rows = mediaFileRepository.findDuplicateCandidates(trip.getTripId(),
+                    List.of(SIZE, SIZE + 1), List.of(shotAt, otherShot), targetStatuses);
+
+            assertThat(stats.getPrepareStatementCount()).isEqualTo(1);
+            assertThat(rows).extracting(DuplicateCandidateRow::getMediaFileId)
+                    .containsExactlyInAnyOrder(a.getMediaFileId(), cross.getMediaFileId());
+            DuplicateCandidateRow first = rows.stream()
+                    .filter(r -> r.getMediaFileId().equals(a.getMediaFileId())).findFirst().orElseThrow();
+            assertThat(first.getOriginalSize()).isEqualTo(SIZE);
+            assertThat(first.getRecordDate()).isEqualTo(shotAt);
         }
     }
 }

@@ -3,6 +3,7 @@ package com.triptyche.backend.domain.media.controller;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -78,9 +79,9 @@ class PresignedURLControllerTest {
 
     private String body(int count) throws Exception {
       List<FileInfo> files = IntStream.rangeClosed(1, count)
-              .mapToObj(i -> new FileInfo("p" + i + ".jpg", null, null))
+              .mapToObj(i -> new FileInfo("p" + i + ".jpg", null, null, null))
               .toList();
-      return objectMapper.writeValueAsString(new PresignedUrlCreateRequest(files));
+      return objectMapper.writeValueAsString(new PresignedUrlCreateRequest(files, false));
     }
 
     @Test
@@ -120,6 +121,10 @@ class PresignedURLControllerTest {
                       .contentType(MediaType.APPLICATION_JSON)
                       .content("{\"files\":[{\"fileName\":\"a.jpg\"}]}"))
               .andExpect(status().isOk());
+
+      // 새 필드는 모두 선택값이다. allowDuplicates가 없으면 false.
+      verify(mediaPresignService).issuePutUrls(any(User.class), eq(TRIP_KEY),
+              eq(new PresignedUrlCreateRequest(List.of(new FileInfo("a.jpg", null, null, null)), false)));
     }
 
     @Test
@@ -130,7 +135,7 @@ class PresignedURLControllerTest {
       mockMvc.perform(post("/v1/trips/{tripKey}/presigned-url", TRIP_KEY)
                       .contentType(MediaType.APPLICATION_JSON)
                       .content(objectMapper.writeValueAsString(
-                              new PresignedUrlCreateRequest(List.of(new FileInfo(name, null, null))))))
+                              new PresignedUrlCreateRequest(List.of(new FileInfo(name, null, null, null)), false))))
               .andExpect(status().isBadRequest());
     }
 

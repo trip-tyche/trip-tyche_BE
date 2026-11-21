@@ -10,6 +10,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import com.triptyche.backend.domain.media.dto.DuplicateCandidateRow;
 import com.triptyche.backend.domain.media.dto.PresignedUrlCreateRequest;
 import com.triptyche.backend.domain.media.dto.PresignedUrlCreateRequest.FileInfo;
 import com.triptyche.backend.domain.media.dto.PresignedUrlRenewRequest;
@@ -29,7 +30,9 @@ import com.triptyche.backend.global.s3.PresignedURLService;
 import com.triptyche.backend.global.s3.PresignedURLService.PresignedPut;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -95,7 +98,7 @@ class MediaPresignServiceTest {
     }
 
     private static FileInfo file(String fileName) {
-        return new FileInfo(fileName, null, null);
+        return new FileInfo(fileName, null, null, null);
     }
 
     private void stubSign() {
@@ -118,7 +121,7 @@ class MediaPresignServiceTest {
             PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(
                     file("photo1.jpg"),
                     file("photo2.PNG")
-            ));
+            ), false);
 
             // when
             PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY, request);
@@ -159,7 +162,7 @@ class MediaPresignServiceTest {
                     file("img.jpg"),
                     file("img2.jpg"),
                     file("img3.jpg")
-            ));
+            ), false);
 
             // when
             mediaPresignService.issuePutUrls(user, TRIP_KEY, request);
@@ -191,7 +194,7 @@ class MediaPresignServiceTest {
 
             PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(
                     file("photo.jpg")
-            ));
+            ), false);
 
             // when
             PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY, request);
@@ -209,7 +212,7 @@ class MediaPresignServiceTest {
             stubSign();
 
             PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
-                    new PresignedUrlCreateRequest(List.of(file("photo.jpg"))));
+                    new PresignedUrlCreateRequest(List.of(file("photo.jpg")), false));
 
             assertThat(response.presignedUrls().get(0).expiresAt()).isEqualTo("2026-11-21T03:10:00Z");
         }
@@ -229,7 +232,7 @@ class MediaPresignServiceTest {
         @Test
         @DisplayName("foo.JPG → tempKey에 .jpg 포함")
         void extractExtension_uppercaseJpg_normalized() {
-            PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(file("foo.JPG")));
+            PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(file("foo.JPG")), false);
 
             PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY, request);
 
@@ -239,7 +242,7 @@ class MediaPresignServiceTest {
         @Test
         @DisplayName("확장자 없는 파일명 → tempKey에 .jpg(기본값) 포함")
         void extractExtension_noExtension_defaultsToJpg() {
-            PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(file("foo")));
+            PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(file("foo")), false);
 
             PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY, request);
 
@@ -249,7 +252,7 @@ class MediaPresignServiceTest {
         @Test
         @DisplayName("파일명이 '.'으로 끝나는 경우 → tempKey에 .jpg(기본값) 포함")
         void extractExtension_trailingDot_defaultsToJpg() {
-            PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(file("foo.")));
+            PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(file("foo.")), false);
 
             PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY, request);
 
@@ -264,7 +267,7 @@ class MediaPresignServiceTest {
         private static final long MAX = 50L * 1024 * 1024;
 
         private PresignedUrlCreateRequest single(FileInfo file) {
-            return new PresignedUrlCreateRequest(List.of(file));
+            return new PresignedUrlCreateRequest(List.of(file), false);
         }
 
         private void assertRejected(PresignedUrlCreateRequest request, ResultCode code) {
@@ -297,7 +300,7 @@ class MediaPresignServiceTest {
         void oneBadFile_rejectsWholeRequest() {
             given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
 
-            assertRejected(new PresignedUrlCreateRequest(List.of(file("ok.jpg"), file("bad.bmp"))),
+            assertRejected(new PresignedUrlCreateRequest(List.of(file("ok.jpg"), file("bad.bmp")), false),
                     ResultCode.UNSUPPORTED_FILE_EXTENSION);
         }
 
@@ -309,11 +312,11 @@ class MediaPresignServiceTest {
             stubSign();
 
             PresignedUrlResponse ok = mediaPresignService.issuePutUrls(user, TRIP_KEY,
-                    single(new FileInfo("a.jpg", "image/jpeg", MAX)));
+                    single(new FileInfo("a.jpg", "image/jpeg", MAX, null)));
             assertThat(ok.presignedUrls()).hasSize(1);
 
             assertThatThrownBy(() -> mediaPresignService.issuePutUrls(user, TRIP_KEY,
-                    single(new FileInfo("b.jpg", "image/jpeg", MAX + 1))))
+                    single(new FileInfo("b.jpg", "image/jpeg", MAX + 1, null))))
                     .isInstanceOf(CustomException.class)
                     .extracting("resultCode")
                     .isEqualTo(ResultCode.FILE_TOO_LARGE);
@@ -327,7 +330,7 @@ class MediaPresignServiceTest {
             stubSign();
 
             PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
-                    new PresignedUrlCreateRequest(List.of(file("A.JPG"), file("noext"))));
+                    new PresignedUrlCreateRequest(List.of(file("A.JPG"), file("noext")), false));
 
             assertThat(response.presignedUrls()).extracting(PresignedUrl::contentType)
                     .containsExactly("image/jpeg", "image/jpeg");
@@ -343,10 +346,10 @@ class MediaPresignServiceTest {
 
             PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
                     new PresignedUrlCreateRequest(List.of(
-                            new FileInfo("a.heic", null, 10L),
-                            new FileInfo("b.heic", "", 10L),
-                            new FileInfo("c.png", "application/octet-stream", 10L),
-                            new FileInfo("d.jpg", "image/webp", 10L))));
+                            new FileInfo("a.heic", null, 10L, null),
+                            new FileInfo("b.heic", "", 10L, null),
+                            new FileInfo("c.png", "application/octet-stream", 10L, null),
+                            new FileInfo("d.jpg", "image/webp", 10L, null)), false));
 
             assertThat(response.presignedUrls()).extracting(PresignedUrl::contentType)
                     .containsExactly("image/heic", "image/heic", "image/png", "image/webp");
@@ -360,7 +363,7 @@ class MediaPresignServiceTest {
             stubSign();
 
             PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
-                    single(new FileInfo("a.png", "image/png", 1234L)));
+                    single(new FileInfo("a.png", "image/png", 1234L, null)));
 
             ArgumentCaptor<MediaFile> captor = ArgumentCaptor.forClass(MediaFile.class);
             verify(mediaFileRepository).save(captor.capture());
@@ -382,6 +385,215 @@ class MediaPresignServiceTest {
             mediaPresignService.issuePutUrls(user, TRIP_KEY, single(file("a.jpeg")));
 
             verify(presignedURLService).generatePresignedPutUrl(any(), eq(TTL), eq("image/jpeg"), eq(null));
+        }
+    }
+
+    @Nested
+    @DisplayName("issuePutUrls() — 중복 검사")
+    class DuplicateCheck {
+
+        private static final long SIZE = 2_000_000L;
+        private static final String SHOT = "2025-01-05 12:00:01";
+        private static final LocalDateTime SHOT_AT = LocalDateTime.of(2025, 1, 5, 12, 0, 1);
+
+        private FileInfo photo(String name, Long size, String recordDate) {
+            return new FileInfo(name, "image/jpeg", size, recordDate);
+        }
+
+        private DuplicateCandidateRow candidate(long id, long size, LocalDateTime recordDate) {
+            return new DuplicateCandidateRow() {
+                @Override
+                public Long getMediaFileId() {
+                    return id;
+                }
+
+                @Override
+                public Long getOriginalSize() {
+                    return size;
+                }
+
+                @Override
+                public LocalDateTime getRecordDate() {
+                    return recordDate;
+                }
+            };
+        }
+
+        private void stubCandidates(DuplicateCandidateRow... rows) {
+            given(mediaFileRepository.findDuplicateCandidates(eq(TRIP_ID), anyCollection(), anyCollection(),
+                    anyCollection())).willReturn(List.of(rows));
+        }
+
+        private void verifyNoDuplicateQuery() {
+            verify(mediaFileRepository, never())
+                    .findDuplicateCandidates(any(), anyCollection(), anyCollection(), anyCollection());
+        }
+
+        @BeforeEach
+        void stubTrip() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+        }
+
+        @Test
+        @DisplayName("같은 여행의 등록 행과 (size, recordDate)가 같음 → duplicate=true, 행·서명 없음")
+        void sameAsExisting_duplicate() {
+            stubCandidates(candidate(7L, SIZE, SHOT_AT));
+
+            PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
+                    new PresignedUrlCreateRequest(List.of(photo("a.jpg", SIZE, SHOT)), false));
+
+            PresignedUrl item = response.presignedUrls().get(0);
+            assertThat(item.duplicate()).isTrue();
+            assertThat(item.duplicateOfMediaFileId()).isEqualTo(7L);
+            assertThat(item.mediaFileId()).isNull();
+            assertThat(item.fileKey()).isNull();
+            assertThat(item.tempKey()).isNull();
+            assertThat(item.finalKey()).isNull();
+            assertThat(item.presignedPutUrl()).isNull();
+            verify(mediaFileRepository, never()).save(any());
+            verify(presignedURLService, never()).generatePresignedPutUrl(any(), any(Duration.class), any(), any());
+        }
+
+        @Test
+        @DisplayName("비교 대상은 이 여행의 UPLOADED·PROCESSING·PROCESSED이고, 파일 수와 무관하게 한 번만 조회한다")
+        void queriesOnceWithRequestedValues() {
+            stubCandidates();
+            stubSaveAssigningIds(1L);
+            stubSign();
+
+            mediaPresignService.issuePutUrls(user, TRIP_KEY, new PresignedUrlCreateRequest(List.of(
+                    photo("a.jpg", SIZE, SHOT),
+                    photo("b.jpg", SIZE + 1, "2025-01-05T13:00:00"),
+                    photo("c.jpg", SIZE + 2, SHOT)), false));
+
+            verify(mediaFileRepository, times(1)).findDuplicateCandidates(
+                    TRIP_ID,
+                    Set.of(SIZE, SIZE + 1, SIZE + 2),
+                    Set.of(SHOT_AT, LocalDateTime.of(2025, 1, 5, 13, 0, 0)),
+                    Set.of(ProcessingStatus.UPLOADED, ProcessingStatus.PROCESSING, ProcessingStatus.PROCESSED));
+        }
+
+        @Test
+        @DisplayName("크기만 같음 / 날짜만 같음(교차 후보) → 중복 아님")
+        void crossCandidates_notDuplicate() {
+            LocalDateTime otherShot = LocalDateTime.of(2025, 1, 5, 13, 0, 0);
+            // 요청 쌍: (SIZE, SHOT_AT), (SIZE + 1, otherShot). 후보: 크기만 같은 행, 날짜만 같은 행.
+            stubCandidates(candidate(7L, SIZE, otherShot), candidate(8L, SIZE + 1, SHOT_AT));
+            stubSaveAssigningIds(100L);
+            stubSign();
+
+            PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
+                    new PresignedUrlCreateRequest(List.of(
+                            photo("a.jpg", SIZE, SHOT),
+                            photo("b.jpg", SIZE + 1, "2025-01-05 13:00:00")), false));
+
+            assertThat(response.presignedUrls()).extracting(PresignedUrl::duplicate).containsExactly(false, false);
+            verify(mediaFileRepository, times(2)).save(any());
+        }
+
+        @Test
+        @DisplayName("recordDate가 1980 기본값 → 검사 생략")
+        void defaultDate_skipped() {
+            stubSaveAssigningIds(1L);
+            stubSign();
+
+            PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
+                    new PresignedUrlCreateRequest(List.of(photo("a.jpg", SIZE, "1980-01-01 00:00:00")), false));
+
+            assertThat(response.presignedUrls().get(0).duplicate()).isFalse();
+            verifyNoDuplicateQuery();
+        }
+
+        @Test
+        @DisplayName("size 또는 recordDate 없음 → 검사 생략, 기존 동작")
+        void missingSizeOrDate_skipped() {
+            stubSaveAssigningIds(1L);
+            stubSign();
+
+            PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
+                    new PresignedUrlCreateRequest(List.of(
+                            photo("a.jpg", null, SHOT),
+                            photo("b.jpg", SIZE, null),
+                            file("legacy.jpg")), false));
+
+            assertThat(response.presignedUrls()).hasSize(3);
+            assertThat(response.presignedUrls()).extracting(PresignedUrl::duplicate)
+                    .containsExactly(false, false, false);
+            assertThat(response.presignedUrls()).allSatisfy(u -> assertThat(u.presignedPutUrl()).isNotNull());
+            verifyNoDuplicateQuery();
+        }
+
+        @Test
+        @DisplayName("recordDate 파싱 실패 → 400이 아니라 값 없음으로 보고 검사 생략")
+        void unparsableDate_skipped() {
+            stubSaveAssigningIds(1L);
+            stubSign();
+
+            PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
+                    new PresignedUrlCreateRequest(List.of(photo("a.jpg", SIZE, "2025:01:05 12:00:01")), false));
+
+            assertThat(response.presignedUrls().get(0).duplicate()).isFalse();
+            verifyNoDuplicateQuery();
+        }
+
+        @Test
+        @DisplayName("같은 요청 안 중복 → 뒤 항목만 duplicate=true, duplicateOfMediaFileId는 앞 항목의 새 행 id")
+        void inRequestDuplicate_laterMarked() {
+            stubCandidates();
+            stubSaveAssigningIds(100L);
+            stubSign();
+
+            PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
+                    new PresignedUrlCreateRequest(List.of(
+                            photo("a.jpg", SIZE, SHOT),
+                            photo("a-copy.jpg", SIZE, "2025-01-05T12:00:01")), false));
+
+            PresignedUrl first = response.presignedUrls().get(0);
+            PresignedUrl second = response.presignedUrls().get(1);
+            assertThat(first.duplicate()).isFalse();
+            assertThat(first.mediaFileId()).isEqualTo(100L);
+            assertThat(second.duplicate()).isTrue();
+            assertThat(second.duplicateOfMediaFileId()).isEqualTo(100L);
+            assertThat(second.mediaFileId()).isNull();
+            verify(mediaFileRepository, times(1)).save(any());
+        }
+
+        @Test
+        @DisplayName("allowDuplicates=true → 검사 없이 전부 발급")
+        void allowDuplicates_issuesAll() {
+            stubSaveAssigningIds(100L);
+            stubSign();
+
+            PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
+                    new PresignedUrlCreateRequest(List.of(
+                            photo("a.jpg", SIZE, SHOT),
+                            photo("a-copy.jpg", SIZE, SHOT)), true));
+
+            assertThat(response.presignedUrls()).extracting(PresignedUrl::duplicate).containsExactly(false, false);
+            assertThat(response.presignedUrls()).extracting(PresignedUrl::mediaFileId).containsExactly(100L, 101L);
+            verifyNoDuplicateQuery();
+        }
+
+        @Test
+        @DisplayName("중복이 가운데 있어도 응답 길이·순서는 요청과 같다")
+        void duplicateInMiddle_keepsLengthAndOrder() {
+            stubCandidates(candidate(7L, SIZE, SHOT_AT));
+            stubSaveAssigningIds(100L);
+            stubSign();
+
+            PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
+                    new PresignedUrlCreateRequest(List.of(
+                            photo("first.jpg", SIZE + 1, SHOT),
+                            photo("dup.jpg", SIZE, SHOT),
+                            photo("last.png", SIZE + 2, SHOT)), false));
+
+            assertThat(response.presignedUrls()).hasSize(3);
+            assertThat(response.presignedUrls()).extracting(PresignedUrl::duplicate)
+                    .containsExactly(false, true, false);
+            assertThat(response.presignedUrls()).extracting(PresignedUrl::mediaFileId)
+                    .containsExactly(100L, null, 101L);
+            assertThat(response.presignedUrls().get(1).duplicateOfMediaFileId()).isEqualTo(7L);
+            assertThat(response.presignedUrls().get(2).tempKey()).endsWith(".png");
         }
     }
 
