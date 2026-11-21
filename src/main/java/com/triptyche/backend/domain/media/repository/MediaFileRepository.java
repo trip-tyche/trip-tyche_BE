@@ -7,11 +7,13 @@ import com.triptyche.backend.domain.media.dto.TripCoverRow;
 import com.triptyche.backend.domain.media.dto.TripPhotoCountRow;
 import com.triptyche.backend.domain.media.model.MediaFile;
 import com.triptyche.backend.domain.trip.model.Trip;
+import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -72,6 +74,14 @@ public interface MediaFileRepository extends JpaRepository<MediaFile, Long> {
   );
 
   List<MediaFile> findByTripTripId(Long tripId);
+
+  /**
+   * 처리 요청이 같은 행을 동시에 등록하지 않도록 행 잠금으로 읽는다.
+   * id 오름차순으로 잠가 서로 다른 배치가 겹쳐도 데드락이 나지 않게 한다.
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("SELECT m FROM MediaFile m WHERE m.mediaFileId IN :ids ORDER BY m.mediaFileId")
+  List<MediaFile> findAllByIdForUpdate(@Param("ids") Collection<Long> ids);
 
   /**
    * 여행별 표지 사진 1장. 처리 완료(media_link IS NOT NULL)된 사진 중

@@ -2,10 +2,14 @@ package com.triptyche.backend.domain.media.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.triptyche.backend.domain.media.dto.MediaBatchDeleteRequest;
 import com.triptyche.backend.domain.media.dto.MediaProcessingRequest;
@@ -23,6 +27,8 @@ import com.triptyche.backend.domain.user.model.User;
 import com.triptyche.backend.global.common.ResultCode;
 import com.triptyche.backend.global.exception.CustomException;
 import com.triptyche.backend.global.s3.S3KeyResolver;
+import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -56,6 +62,7 @@ class MediaCommandServiceTest {
     private static final Long TRIP_ID = 42L;
     private static final Long USER_ID = 10L;
     private static final Long OTHER_TRIP_ID = 99L;
+    private static final String URL_PREFIX = "https://s3.example.com/";
 
     private User user;
     private Trip trip;
@@ -78,49 +85,64 @@ class MediaCommandServiceTest {
                 .build();
     }
 
+    /** v2 흐름 행. status가 null이면 presign만 끝난 미등록 행이다. */
+    private MediaFile v2Row(Long id, Trip owner, ProcessingStatus status) {
+        return MediaFile.builder()
+                .mediaFileId(id)
+                .trip(owner)
+                .mediaType("image/webp")
+                .mediaKey("processed/" + owner.getTripId() + "/uuid" + id + ".webp")
+                .tempKey("temp/" + owner.getTripId() + "/uuid" + id + ".jpg")
+                .finalKey("processed/" + owner.getTripId() + "/uuid" + id + ".webp")
+                .processingStatus(status)
+                .build();
+    }
+
+    private MediaProcessingRequest.Item reqItem(Long id) {
+        return new MediaProcessingRequest.Item(id, "2024-01-01T12:00:00", 37.5, 127.0);
+    }
+
+    private void stubBuildUrl() {
+        given(s3KeyResolver.buildUrl(any())).willAnswer(inv -> URL_PREFIX + inv.getArgument(0));
+    }
+
+    private List<MediaFileRegisteredEvent> publishedRegisteredEvents() {
+        ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher, atLeastOnce()).publishEvent(captor.capture());
+        return captor.getAllValues().stream()
+                .filter(MediaFileRegisteredEvent.class::isInstance)
+                .map(MediaFileRegisteredEvent.class::cast)
+                .toList();
+    }
+
     @Nested
     @DisplayName("requestProcessing()")
     class MarkUploadedAndEnqueue {
 
-        @Test
-        @DisplayName("happy path: 2개 row → 응답 2건, status=UPLOADED, currentUrl/finalUrl 올바름")
-        void happyPath_twoItems_returnsCorrectResponse() {
-            // given
-            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+        private PinPoint pinPoint;
 
-            PinPoint pinPoint = PinPoint.builder()
+        @BeforeEach
+        void setUpTrip() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+            pinPoint = PinPoint.builder()
                     .pinPointId(1L)
                     .trip(trip)
                     .latitude(37.5)
                     .longitude(127.0)
                     .build();
+        }
 
-            MediaFile mf1 = MediaFile.builder()
-                    .mediaFileId(101L)
-                    .trip(trip)
-                    .mediaType("image/webp")
-                    .mediaKey("processed/42/uuid1.webp")
-                    .tempKey("temp/42/uuid1.jpg")
-                    .finalKey("processed/42/uuid1.webp")
-                    .build();
+        @Test
+        @DisplayName("happy path: 2개 row → 응답 2건, status=UPLOADED, currentUrl/finalUrl 올바름")
+        void happyPath_twoItems_returnsCorrectResponse() {
+            // given
+            MediaFile mf1 = v2Row(101L, trip, null);
+            MediaFile mf2 = v2Row(102L, trip, null);
 
-            MediaFile mf2 = MediaFile.builder()
-                    .mediaFileId(102L)
-                    .trip(trip)
-                    .mediaType("image/webp")
-                    .mediaKey("processed/42/uuid2.webp")
-                    .tempKey("temp/42/uuid2.jpg")
-                    .finalKey("processed/42/uuid2.webp")
-                    .build();
-
-            given(mediaFileRepository.findAllById(List.of(101L, 102L)))
-                    .willReturn(List.of(mf1, mf2));
+            given(mediaFileRepository.findAllByIdForUpdate(any())).willReturn(List.of(mf1, mf2));
             given(pinPointService.findAllByTripId(TRIP_ID)).willReturn(List.of(pinPoint));
             given(pinPointService.assignPinPoint(any(), any(), any(), any())).willReturn(pinPoint);
-            given(s3KeyResolver.buildUrl("temp/42/uuid1.jpg")).willReturn("https://s3.example.com/temp/42/uuid1.jpg");
-            given(s3KeyResolver.buildUrl("processed/42/uuid1.webp")).willReturn("https://s3.example.com/processed/42/uuid1.webp");
-            given(s3KeyResolver.buildUrl("temp/42/uuid2.jpg")).willReturn("https://s3.example.com/temp/42/uuid2.jpg");
-            given(s3KeyResolver.buildUrl("processed/42/uuid2.webp")).willReturn("https://s3.example.com/processed/42/uuid2.webp");
+            stubBuildUrl();
 
             MediaProcessingRequest request = new MediaProcessingRequest(List.of(
                     new MediaProcessingRequest.Item(101L, "2024-01-01T12:00:00", 37.5, 127.0),
@@ -135,110 +157,29 @@ class MediaCommandServiceTest {
 
             MediaProcessingResponse.Item item1 = response.items().get(0);
             assertThat(item1.mediaFileId()).isEqualTo(101L);
-            assertThat(item1.currentUrl()).isEqualTo("https://s3.example.com/temp/42/uuid1.jpg");
-            assertThat(item1.finalUrl()).isEqualTo("https://s3.example.com/processed/42/uuid1.webp");
+            assertThat(item1.currentUrl()).isEqualTo(URL_PREFIX + "temp/42/uuid101.jpg");
+            assertThat(item1.finalUrl()).isEqualTo(URL_PREFIX + "processed/42/uuid101.webp");
             assertThat(item1.status()).isEqualTo(ProcessingStatus.UPLOADED.name());
 
             MediaProcessingResponse.Item item2 = response.items().get(1);
             assertThat(item2.mediaFileId()).isEqualTo(102L);
             assertThat(item2.status()).isEqualTo(ProcessingStatus.UPLOADED.name());
+            assertThat(mf1.getMediaLink()).isEqualTo(URL_PREFIX + "temp/42/uuid101.jpg");
         }
 
         @Test
-        @DisplayName("미존재 mediaFileId → MEDIA_FILE_NOT_FOUND 예외")
-        void unknownMediaFileId_throwsMediaFileNotFound() {
-            // given
-            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
-            // findAllById returns only 1 of 2 requested
-            MediaFile mf1 = MediaFile.builder()
-                    .mediaFileId(101L)
-                    .trip(trip)
-                    .tempKey("temp/42/uuid1.jpg")
-                    .finalKey("processed/42/uuid1.webp")
-                    .mediaKey("processed/42/uuid1.webp")
-                    .build();
-            given(mediaFileRepository.findAllById(List.of(101L, 999L)))
-                    .willReturn(List.of(mf1));
-
-            MediaProcessingRequest request = new MediaProcessingRequest(List.of(
-                    new MediaProcessingRequest.Item(101L, "2024-01-01T12:00:00", 37.5, 127.0),
-                    new MediaProcessingRequest.Item(999L, "2024-01-01T13:00:00", 37.5, 127.0)
-            ));
-
-            // when / then
-            assertThatThrownBy(() -> mediaCommandService.requestProcessing(user, TRIP_KEY, request))
-                    .isInstanceOf(CustomException.class)
-                    .extracting(e -> ((CustomException) e).getResultCode())
-                    .isEqualTo(ResultCode.MEDIA_FILE_NOT_FOUND);
-        }
-
-        @Test
-        @DisplayName("다른 trip의 row → ACCESS_DENIED 예외")
-        void mediaFileBelongsToDifferentTrip_throwsAccessDenied() {
-            // given
-            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
-
-            Trip otherTrip = Trip.builder()
-                    .tripId(OTHER_TRIP_ID)
-                    .tripTitle("남의 여행")
-                    .country("프랑스")
-                    .user(user)
-                    .build();
-
-            MediaFile mf = MediaFile.builder()
-                    .mediaFileId(101L)
-                    .trip(otherTrip)
-                    .tempKey("temp/99/uuid1.jpg")
-                    .finalKey("processed/99/uuid1.webp")
-                    .mediaKey("processed/99/uuid1.webp")
-                    .build();
-
-            given(mediaFileRepository.findAllById(List.of(101L))).willReturn(List.of(mf));
-
-            MediaProcessingRequest request = new MediaProcessingRequest(List.of(
-                    new MediaProcessingRequest.Item(101L, "2024-01-01T12:00:00", 37.5, 127.0)
-            ));
-
-            // when / then
-            assertThatThrownBy(() -> mediaCommandService.requestProcessing(user, TRIP_KEY, request))
-                    .isInstanceOf(CustomException.class)
-                    .extracting(e -> ((CustomException) e).getResultCode())
-                    .isEqualTo(ResultCode.ACCESS_DENIED);
-        }
-
-        @Test
-        @DisplayName("v2 이벤트 발행 검증: flow=v2, tempKey/finalKey 포함")
+        @DisplayName("v2 이벤트 발행 검증: 미등록 행 1개 → 이벤트 1회, flow=v2, tempKey/finalKey 포함")
         void publishesV2Event() {
             // given
-            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+            MediaFile mf = v2Row(101L, trip, null);
 
-            PinPoint pinPoint = PinPoint.builder()
-                    .pinPointId(1L)
-                    .trip(trip)
-                    .latitude(37.5)
-                    .longitude(127.0)
-                    .build();
-
-            MediaFile mf = MediaFile.builder()
-                    .mediaFileId(101L)
-                    .trip(trip)
-                    .mediaType("image/webp")
-                    .mediaKey("processed/42/uuid1.webp")
-                    .tempKey("temp/42/uuid1.jpg")
-                    .finalKey("processed/42/uuid1.webp")
-                    .build();
-
-            given(mediaFileRepository.findAllById(List.of(101L))).willReturn(List.of(mf));
+            given(mediaFileRepository.findAllByIdForUpdate(any())).willReturn(List.of(mf));
             given(pinPointService.findAllByTripId(TRIP_ID)).willReturn(List.of(pinPoint));
             given(pinPointService.assignPinPoint(any(), any(), any(), any())).willReturn(pinPoint);
-            given(s3KeyResolver.buildUrl(any())).willReturn("https://s3.example.com/any");
-
-            MediaProcessingRequest request = new MediaProcessingRequest(List.of(
-                    new MediaProcessingRequest.Item(101L, "2024-01-01T12:00:00", 37.5, 127.0)
-            ));
+            stubBuildUrl();
 
             // when
-            mediaCommandService.requestProcessing(user, TRIP_KEY, request);
+            mediaCommandService.requestProcessing(user, TRIP_KEY, new MediaProcessingRequest(List.of(reqItem(101L))));
 
             // then
             ArgumentCaptor<MediaFileRegisteredEvent> captor =
@@ -247,10 +188,257 @@ class MediaCommandServiceTest {
 
             MediaFileRegisteredEvent published = captor.getValue();
             assertThat(published.flow()).isEqualTo("v2");
-            assertThat(published.tempKey()).isEqualTo("temp/42/uuid1.jpg");
-            assertThat(published.finalKey()).isEqualTo("processed/42/uuid1.webp");
+            assertThat(published.tempKey()).isEqualTo("temp/42/uuid101.jpg");
+            assertThat(published.finalKey()).isEqualTo("processed/42/uuid101.webp");
             assertThat(published.originalKey()).isNull();
             assertThat(published.mediaFileId()).isEqualTo(101L);
+        }
+
+        @Test
+        @DisplayName("같은 요청 두 번 → 두 번째는 예외 없이 같은 응답, 이벤트 추가 없음, recordDate·위치 불변")
+        void sameRequestTwice_isIdempotent() {
+            // given
+            MediaFile mf = v2Row(101L, trip, null);
+            given(mediaFileRepository.findAllByIdForUpdate(any())).willReturn(List.of(mf));
+            given(pinPointService.findAllByTripId(TRIP_ID)).willReturn(List.of(pinPoint));
+            given(pinPointService.assignPinPoint(any(), any(), any(), any())).willReturn(pinPoint);
+            stubBuildUrl();
+            MediaProcessingRequest request = new MediaProcessingRequest(List.of(reqItem(101L)));
+
+            MediaProcessingResponse first = mediaCommandService.requestProcessing(user, TRIP_KEY, request);
+            LocalDateTime recordDateAfterFirst = mf.getRecordDate();
+
+            // when
+            MediaProcessingResponse second = mediaCommandService.requestProcessing(user, TRIP_KEY, request);
+
+            // then
+            assertThat(second).isEqualTo(first);
+            assertThat(publishedRegisteredEvents()).hasSize(1);
+            verify(pinPointService, times(1)).assignPinPoint(any(), any(), any(), any());
+            assertThat(mf.getRecordDate()).isEqualTo(recordDateAfterFirst);
+            assertThat(mf.getLatitude()).isEqualTo(37.5);
+            assertThat(mf.getLongitude()).isEqualTo(127.0);
+            assertThat(mf.getPinPoint()).isSameAs(pinPoint);
+        }
+
+        @Test
+        @DisplayName("이미 등록된 행에 다른 날짜·위치로 재요청 → 먼저 등록된 값 유지, 이벤트 없음")
+        void alreadyUploaded_keepsFirstRegisteredMetadata() {
+            // given: 등록 후 사용자가 위치를 고친 상태라고 가정
+            MediaFile mf = v2Row(101L, trip, ProcessingStatus.UPLOADED);
+            LocalDateTime registeredDate = LocalDateTime.of(2024, 1, 1, 12, 0);
+            mf.updateRecordDate(registeredDate);
+            mf.updateLocation(35.0, 139.0, pinPoint);
+
+            given(mediaFileRepository.findAllByIdForUpdate(any())).willReturn(List.of(mf));
+            given(pinPointService.findAllByTripId(TRIP_ID)).willReturn(List.of(pinPoint));
+            stubBuildUrl();
+
+            MediaProcessingRequest retry = new MediaProcessingRequest(List.of(
+                    new MediaProcessingRequest.Item(101L, "2030-05-05T05:05:05", 10.0, 20.0)));
+
+            // when
+            MediaProcessingResponse response = mediaCommandService.requestProcessing(user, TRIP_KEY, retry);
+
+            // then
+            assertThat(response.items()).singleElement()
+                    .extracting(MediaProcessingResponse.Item::status)
+                    .isEqualTo(ProcessingStatus.UPLOADED.name());
+            assertThat(mf.getRecordDate()).isEqualTo(registeredDate);
+            assertThat(mf.getLatitude()).isEqualTo(35.0);
+            assertThat(mf.getLongitude()).isEqualTo(139.0);
+            verify(pinPointService, never()).assignPinPoint(any(), any(), any(), any());
+            verifyNoInteractions(eventPublisher);
+        }
+
+        @Test
+        @DisplayName("혼합 배치(미등록 2 + UPLOADED 1 + PROCESSED 1) → 응답 4건 요청 순서, 이벤트 2회")
+        void mixedBatch_respondsInRequestOrder_andPublishesOnlyForNewRows() {
+            // given: 잠금 조회는 id 오름차순으로 돌려준다
+            MediaFile new1 = v2Row(101L, trip, null);
+            MediaFile new2 = v2Row(102L, trip, null);
+            MediaFile uploaded = v2Row(103L, trip, ProcessingStatus.UPLOADED);
+            MediaFile processed = v2Row(104L, trip, ProcessingStatus.PROCESSED);
+            given(mediaFileRepository.findAllByIdForUpdate(any()))
+                    .willReturn(List.of(new1, new2, uploaded, processed));
+            given(pinPointService.findAllByTripId(TRIP_ID)).willReturn(List.of(pinPoint));
+            given(pinPointService.assignPinPoint(any(), any(), any(), any())).willReturn(pinPoint);
+            stubBuildUrl();
+
+            MediaProcessingRequest request = new MediaProcessingRequest(List.of(
+                    reqItem(104L), reqItem(101L), reqItem(103L), reqItem(102L)));
+
+            // when
+            MediaProcessingResponse response = mediaCommandService.requestProcessing(user, TRIP_KEY, request);
+
+            // then
+            assertThat(response.items())
+                    .extracting(MediaProcessingResponse.Item::mediaFileId, MediaProcessingResponse.Item::status)
+                    .containsExactly(
+                            tuple(104L, "PROCESSED"),
+                            tuple(101L, "UPLOADED"),
+                            tuple(103L, "UPLOADED"),
+                            tuple(102L, "UPLOADED"));
+            assertThat(publishedRegisteredEvents())
+                    .extracting(MediaFileRegisteredEvent::mediaFileId)
+                    .containsExactly(101L, 102L);
+        }
+
+        @Test
+        @DisplayName("PROCESSED 행 → currentUrl == finalUrl (임시 원본 URL을 주지 않는다)")
+        void processed_currentUrlIsFinalUrl() {
+            // given
+            MediaFile processed = v2Row(104L, trip, ProcessingStatus.PROCESSED);
+            given(mediaFileRepository.findAllByIdForUpdate(any())).willReturn(List.of(processed));
+            given(pinPointService.findAllByTripId(TRIP_ID)).willReturn(List.of(pinPoint));
+            stubBuildUrl();
+
+            // when
+            MediaProcessingResponse response = mediaCommandService.requestProcessing(
+                    user, TRIP_KEY, new MediaProcessingRequest(List.of(reqItem(104L))));
+
+            // then
+            MediaProcessingResponse.Item item = response.items().get(0);
+            assertThat(item.finalUrl()).isEqualTo(URL_PREFIX + "processed/42/uuid104.webp");
+            assertThat(item.currentUrl()).isEqualTo(item.finalUrl());
+            verifyNoInteractions(eventPublisher);
+        }
+
+        @Test
+        @DisplayName("FAILED 행 → 예외 없음, status=FAILED, 이벤트 0회")
+        void failed_returnsFailedWithoutEvent() {
+            // given
+            MediaFile failed = v2Row(105L, trip, ProcessingStatus.FAILED);
+            given(mediaFileRepository.findAllByIdForUpdate(any())).willReturn(List.of(failed));
+            given(pinPointService.findAllByTripId(TRIP_ID)).willReturn(List.of(pinPoint));
+            stubBuildUrl();
+
+            // when
+            MediaProcessingResponse response = mediaCommandService.requestProcessing(
+                    user, TRIP_KEY, new MediaProcessingRequest(List.of(reqItem(105L))));
+
+            // then
+            MediaProcessingResponse.Item item = response.items().get(0);
+            assertThat(item.status()).isEqualTo(ProcessingStatus.FAILED.name());
+            assertThat(item.currentUrl()).isEqualTo(URL_PREFIX + "temp/42/uuid105.jpg");
+            assertThat(item.finalUrl()).isEqualTo(URL_PREFIX + "processed/42/uuid105.webp");
+            assertThat(failed.getProcessingStatus()).isEqualTo(ProcessingStatus.FAILED);
+            verifyNoInteractions(eventPublisher);
+        }
+
+        @Test
+        @DisplayName("tempKey == null 행(v1·시드) → LEGACY, 이벤트 0회")
+        void legacyRow_returnsLegacyWithoutEvent() {
+            // given
+            MediaFile legacy = MediaFile.builder()
+                    .mediaFileId(106L)
+                    .trip(trip)
+                    .mediaKey("originals/42/a.jpg")
+                    .mediaLink("https://cdn/bucket/originals/42/a.webp")
+                    .build();
+            given(mediaFileRepository.findAllByIdForUpdate(any())).willReturn(List.of(legacy));
+            given(pinPointService.findAllByTripId(TRIP_ID)).willReturn(List.of(pinPoint));
+
+            // when
+            MediaProcessingResponse response = mediaCommandService.requestProcessing(
+                    user, TRIP_KEY, new MediaProcessingRequest(List.of(reqItem(106L))));
+
+            // then
+            MediaProcessingResponse.Item item = response.items().get(0);
+            assertThat(item.status()).isEqualTo("LEGACY");
+            assertThat(item.currentUrl()).isEqualTo("https://cdn/bucket/originals/42/a.webp");
+            assertThat(item.finalUrl()).isEqualTo("https://cdn/bucket/originals/42/a.webp");
+            assertThat(legacy.getProcessingStatus()).isNull();
+            verifyNoInteractions(eventPublisher);
+        }
+
+        @Test
+        @DisplayName("없는 id가 섞임 → 그 항목만 NOT_FOUND(URL null), 나머지는 정상 처리")
+        void unknownId_onlyThatItemIsNotFound() {
+            // given
+            MediaFile mf = v2Row(101L, trip, null);
+            given(mediaFileRepository.findAllByIdForUpdate(any())).willReturn(List.of(mf));
+            given(pinPointService.findAllByTripId(TRIP_ID)).willReturn(List.of(pinPoint));
+            given(pinPointService.assignPinPoint(any(), any(), any(), any())).willReturn(pinPoint);
+            stubBuildUrl();
+
+            // when
+            MediaProcessingResponse response = mediaCommandService.requestProcessing(
+                    user, TRIP_KEY, new MediaProcessingRequest(List.of(reqItem(999L), reqItem(101L))));
+
+            // then
+            assertThat(response.items()).containsExactly(
+                    new MediaProcessingResponse.Item(999L, null, null, MediaProcessingResponse.NOT_FOUND_STATUS),
+                    new MediaProcessingResponse.Item(101L, URL_PREFIX + "temp/42/uuid101.jpg",
+                            URL_PREFIX + "processed/42/uuid101.webp", "UPLOADED"));
+            assertThat(publishedRegisteredEvents())
+                    .extracting(MediaFileRegisteredEvent::mediaFileId)
+                    .containsExactly(101L);
+        }
+
+        @Test
+        @DisplayName("다른 trip의 row가 섞임 → ACCESS_DENIED, 어떤 행도 바뀌지 않음")
+        void mediaFileBelongsToDifferentTrip_throwsAccessDenied() {
+            // given
+            Trip otherTrip = Trip.builder()
+                    .tripId(OTHER_TRIP_ID)
+                    .tripTitle("남의 여행")
+                    .country("프랑스")
+                    .user(user)
+                    .build();
+
+            MediaFile own = v2Row(101L, trip, null);
+            MediaFile foreign = v2Row(102L, otherTrip, null);
+            given(mediaFileRepository.findAllByIdForUpdate(any())).willReturn(List.of(own, foreign));
+
+            MediaProcessingRequest request = new MediaProcessingRequest(List.of(reqItem(101L), reqItem(102L)));
+
+            // when / then
+            assertThatThrownBy(() -> mediaCommandService.requestProcessing(user, TRIP_KEY, request))
+                    .isInstanceOf(CustomException.class)
+                    .extracting(e -> ((CustomException) e).getResultCode())
+                    .isEqualTo(ResultCode.ACCESS_DENIED);
+            assertThat(own.getProcessingStatus()).isNull();
+            assertThat(own.getRecordDate()).isNull();
+            assertThat(own.getMediaLink()).isNull();
+            assertThat(foreign.getProcessingStatus()).isNull();
+            verifyNoInteractions(eventPublisher);
+        }
+
+        @Test
+        @DisplayName("요청 안에 같은 id 두 번 → 한 번만 조회·처리, 응답도 처음 위치에 한 건")
+        void duplicateIdInRequest_isProcessedOnce() {
+            // given
+            MediaFile mf = v2Row(101L, trip, null);
+            MediaFile other = v2Row(102L, trip, null);
+            given(mediaFileRepository.findAllByIdForUpdate(any())).willReturn(List.of(mf, other));
+            given(pinPointService.findAllByTripId(TRIP_ID)).willReturn(List.of(pinPoint));
+            given(pinPointService.assignPinPoint(any(), any(), any(), any())).willReturn(pinPoint);
+            stubBuildUrl();
+
+            MediaProcessingRequest request = new MediaProcessingRequest(List.of(
+                    new MediaProcessingRequest.Item(101L, "2024-01-01T12:00:00", 37.5, 127.0),
+                    reqItem(102L),
+                    new MediaProcessingRequest.Item(101L, "2030-05-05T05:05:05", 10.0, 20.0)));
+
+            // when
+            MediaProcessingResponse response = mediaCommandService.requestProcessing(user, TRIP_KEY, request);
+
+            // then
+            @SuppressWarnings("unchecked")
+            ArgumentCaptor<Collection<Long>> idsCaptor = ArgumentCaptor.forClass(Collection.class);
+            verify(mediaFileRepository).findAllByIdForUpdate(idsCaptor.capture());
+            assertThat(idsCaptor.getValue()).containsExactly(101L, 102L);
+
+            assertThat(response.items())
+                    .extracting(MediaProcessingResponse.Item::mediaFileId)
+                    .containsExactly(101L, 102L);
+            assertThat(publishedRegisteredEvents())
+                    .extracting(MediaFileRegisteredEvent::mediaFileId)
+                    .containsExactly(101L, 102L);
+            verify(pinPointService, times(2)).assignPinPoint(any(), any(), any(), any());
+            assertThat(mf.getRecordDate()).isEqualTo(LocalDateTime.of(2024, 1, 1, 12, 0));
+            assertThat(mf.getLatitude()).isEqualTo(37.5);
         }
     }
 
