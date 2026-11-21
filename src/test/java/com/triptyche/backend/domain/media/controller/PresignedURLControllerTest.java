@@ -9,8 +9,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.triptyche.backend.domain.media.dto.PresignedUrlCreateRequest;
+import com.triptyche.backend.domain.media.dto.PresignedUrlCreateRequest.FileInfo;
 import com.triptyche.backend.domain.media.dto.PresignedUrlRenewRequest;
 import com.triptyche.backend.domain.media.dto.PresignedUrlRenewResponse;
+import com.triptyche.backend.domain.media.dto.PresignedUrlResponse;
 import com.triptyche.backend.domain.media.service.MediaPresignService;
 import com.triptyche.backend.domain.user.model.User;
 import com.triptyche.backend.domain.user.repository.UserRepository;
@@ -18,6 +21,7 @@ import com.triptyche.backend.global.common.ResultCode;
 import com.triptyche.backend.global.exception.GlobalExceptionHandler;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -66,6 +70,79 @@ class PresignedURLControllerTest {
 
   private static List<Long> ids(int count) {
     return LongStream.rangeClosed(1, count).boxed().toList();
+  }
+
+  @Nested
+  @DisplayName("POST /v1/trips/{tripKey}/presigned-url")
+  class Create {
+
+    private String body(int count) throws Exception {
+      List<FileInfo> files = IntStream.rangeClosed(1, count)
+              .mapToObj(i -> new FileInfo("p" + i + ".jpg", null, null))
+              .toList();
+      return objectMapper.writeValueAsString(new PresignedUrlCreateRequest(files));
+    }
+
+    @Test
+    @WithMockUser(username = TEST_EMAIL)
+    @DisplayName("500개 → 200")
+    void create_500files_returns200() throws Exception {
+      given(mediaPresignService.issuePutUrls(any(User.class), eq(TRIP_KEY), any(PresignedUrlCreateRequest.class)))
+              .willReturn(new PresignedUrlResponse(List.of()));
+
+      mockMvc.perform(post("/v1/trips/{tripKey}/presigned-url", TRIP_KEY)
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(body(500)))
+              .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(username = TEST_EMAIL)
+    @DisplayName("501개 → 400 INVALID_REQUEST, 서비스 호출 없음")
+    void create_501files_returns400() throws Exception {
+      mockMvc.perform(post("/v1/trips/{tripKey}/presigned-url", TRIP_KEY)
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(body(501)))
+              .andExpect(status().isBadRequest())
+              .andExpect(jsonPath("$.code").value(ResultCode.INVALID_REQUEST.getCode()));
+
+      verifyNoInteractions(mediaPresignService);
+    }
+
+    @Test
+    @WithMockUser(username = TEST_EMAIL)
+    @DisplayName("구 앱 요청(fileName만) → 200")
+    void create_legacyBody_returns200() throws Exception {
+      given(mediaPresignService.issuePutUrls(any(User.class), eq(TRIP_KEY), any(PresignedUrlCreateRequest.class)))
+              .willReturn(new PresignedUrlResponse(List.of()));
+
+      mockMvc.perform(post("/v1/trips/{tripKey}/presigned-url", TRIP_KEY)
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content("{\"files\":[{\"fileName\":\"a.jpg\"}]}"))
+              .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(username = TEST_EMAIL)
+    @DisplayName("파일명 256자 → 400")
+    void create_longFileName_returns400() throws Exception {
+      String name = "a".repeat(252) + ".jpg";
+      mockMvc.perform(post("/v1/trips/{tripKey}/presigned-url", TRIP_KEY)
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(objectMapper.writeValueAsString(
+                              new PresignedUrlCreateRequest(List.of(new FileInfo(name, null, null))))))
+              .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @WithMockUser(username = TEST_EMAIL)
+    @DisplayName("size 0 → 400")
+    void create_zeroSize_returns400() throws Exception {
+      mockMvc.perform(post("/v1/trips/{tripKey}/presigned-url", TRIP_KEY)
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content("{\"files\":[{\"fileName\":\"a.jpg\",\"size\":0}]}"))
+              .andExpect(status().isBadRequest());
+    }
   }
 
   @Nested

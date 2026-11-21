@@ -4,8 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.triptyche.backend.global.s3.PresignedURLService.PresignedPut;
 import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -44,15 +48,49 @@ class PresignedURLServiceTest {
     presigner.close();
   }
 
+  private static List<String> signedHeaders(String url) {
+    String query = URI.create(url).getRawQuery();
+    return Arrays.stream(query.split("&"))
+            .filter(p -> p.startsWith("X-Amz-SignedHeaders="))
+            .map(p -> URLDecoder.decode(p.substring("X-Amz-SignedHeaders=".length()), StandardCharsets.UTF_8))
+            .flatMap(v -> Arrays.stream(v.split(";")))
+            .toList();
+  }
+
   @Test
   @DisplayName("URL에 키가 들어가고 expiresAt은 서명 시각 + TTL이다")
   void presign_expiresAtIsSigningTimePlusTtl() {
     Instant before = Instant.now();
-    PresignedPut put = service.generatePresignedPutUrl(KEY, TTL);
+    PresignedPut put = service.generatePresignedPutUrl(KEY, TTL, null, null);
     Instant after = Instant.now();
 
     assertThat(put.url()).contains("/test-bucket/" + KEY);
     assertThat(put.url()).contains("X-Amz-Expires=600");
     assertThat(put.expiresAt()).isBetween(before.plus(TTL), after.plus(TTL));
+  }
+
+  @Test
+  @DisplayName("contentType·contentLength를 주면 X-Amz-SignedHeaders에 content-type·content-length가 들어간다")
+  void presign_withTypeAndLength_signsBoth() {
+    PresignedPut put = service.generatePresignedPutUrl(KEY, TTL, "image/jpeg", 1234L);
+
+    // SDK 2.20.17도 boto3처럼 contentLength를 Content-Length 헤더로 마샬링해 서명한다.
+    assertThat(signedHeaders(put.url())).containsExactlyInAnyOrder("host", "content-type", "content-length");
+  }
+
+  @Test
+  @DisplayName("null인 값은 서명에서 빠진다(구 앱)")
+  void presign_withoutTypeAndLength_signsHostOnly() {
+    PresignedPut put = service.generatePresignedPutUrl(KEY, TTL, null, null);
+
+    assertThat(signedHeaders(put.url())).containsExactly("host");
+  }
+
+  @Test
+  @DisplayName("contentType만 주면 content-type만 서명된다")
+  void presign_typeOnly_signsTypeOnly() {
+    PresignedPut put = service.generatePresignedPutUrl(KEY, TTL, "image/heic", null);
+
+    assertThat(signedHeaders(put.url())).containsExactlyInAnyOrder("host", "content-type");
   }
 }

@@ -89,6 +89,13 @@ public class MediaFile {
   @Column(length = 500)
   private String failureReason;
 
+  // 업로드 원본의 형식·크기. presign 때 서명에 묶고, 재서명과 중복 검사에 쓴다.
+  // 변환본 형식인 mediaType(image/webp)과 다른 값이다. 이전 업로드·구 앱 행은 null.
+  @Column(length = 50)
+  private String contentType;
+
+  private Long originalSize;
+
   @CreationTimestamp
   @Column(updatable = false)
   private LocalDateTime createdAt;

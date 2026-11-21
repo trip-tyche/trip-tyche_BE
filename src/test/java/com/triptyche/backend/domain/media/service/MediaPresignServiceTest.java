@@ -94,8 +94,12 @@ class MediaPresignServiceTest {
         });
     }
 
+    private static FileInfo file(String fileName) {
+        return new FileInfo(fileName, null, null);
+    }
+
     private void stubSign() {
-        given(presignedURLService.generatePresignedPutUrl(any(), any(Duration.class)))
+        given(presignedURLService.generatePresignedPutUrl(any(), any(Duration.class), any(), any()))
                 .willAnswer(inv -> new PresignedPut("https://s3.example.com/put?key=" + inv.getArgument(0), EXPIRES_AT));
     }
 
@@ -112,8 +116,8 @@ class MediaPresignServiceTest {
             stubSign();
 
             PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(
-                    new FileInfo("photo1.jpg"),
-                    new FileInfo("photo2.PNG")
+                    file("photo1.jpg"),
+                    file("photo2.PNG")
             ));
 
             // when
@@ -152,9 +156,9 @@ class MediaPresignServiceTest {
             stubSign();
 
             PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(
-                    new FileInfo("img.jpg"),
-                    new FileInfo("img2.jpg"),
-                    new FileInfo("img3.jpg")
+                    file("img.jpg"),
+                    file("img2.jpg"),
+                    file("img3.jpg")
             ));
 
             // when
@@ -186,7 +190,7 @@ class MediaPresignServiceTest {
             stubSign();
 
             PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(
-                    new FileInfo("photo.jpg")
+                    file("photo.jpg")
             ));
 
             // when
@@ -194,7 +198,7 @@ class MediaPresignServiceTest {
 
             // then
             String usedTempKey = response.presignedUrls().get(0).tempKey();
-            verify(presignedURLService).generatePresignedPutUrl(eq(usedTempKey), eq(TTL));
+            verify(presignedURLService).generatePresignedPutUrl(eq(usedTempKey), eq(TTL), any(), any());
         }
 
         @Test
@@ -205,14 +209,14 @@ class MediaPresignServiceTest {
             stubSign();
 
             PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
-                    new PresignedUrlCreateRequest(List.of(new FileInfo("photo.jpg"))));
+                    new PresignedUrlCreateRequest(List.of(file("photo.jpg"))));
 
             assertThat(response.presignedUrls().get(0).expiresAt()).isEqualTo("2026-11-21T03:10:00Z");
         }
     }
 
     @Nested
-    @DisplayName("extractExtension() — private static method via issuePutUrls 통합 검증")
+    @DisplayName("확장자 추출(MediaUploadPolicy.extensionOf) — issuePutUrls 통합 검증")
     class ExtractExtension {
 
         @BeforeEach
@@ -225,7 +229,7 @@ class MediaPresignServiceTest {
         @Test
         @DisplayName("foo.JPG → tempKey에 .jpg 포함")
         void extractExtension_uppercaseJpg_normalized() {
-            PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(new FileInfo("foo.JPG")));
+            PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(file("foo.JPG")));
 
             PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY, request);
 
@@ -235,7 +239,7 @@ class MediaPresignServiceTest {
         @Test
         @DisplayName("확장자 없는 파일명 → tempKey에 .jpg(기본값) 포함")
         void extractExtension_noExtension_defaultsToJpg() {
-            PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(new FileInfo("foo")));
+            PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(file("foo")));
 
             PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY, request);
 
@@ -245,11 +249,139 @@ class MediaPresignServiceTest {
         @Test
         @DisplayName("파일명이 '.'으로 끝나는 경우 → tempKey에 .jpg(기본값) 포함")
         void extractExtension_trailingDot_defaultsToJpg() {
-            PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(new FileInfo("foo.")));
+            PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(file("foo.")));
 
             PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY, request);
 
             assertThat(response.presignedUrls().get(0).tempKey()).endsWith(".jpg");
+        }
+    }
+
+    @Nested
+    @DisplayName("issuePutUrls() — 형식·크기 제한과 서명 범위")
+    class UploadLimits {
+
+        private static final long MAX = 50L * 1024 * 1024;
+
+        private PresignedUrlCreateRequest single(FileInfo file) {
+            return new PresignedUrlCreateRequest(List.of(file));
+        }
+
+        private void assertRejected(PresignedUrlCreateRequest request, ResultCode code) {
+            assertThatThrownBy(() -> mediaPresignService.issuePutUrls(user, TRIP_KEY, request))
+                    .isInstanceOf(CustomException.class)
+                    .extracting("resultCode")
+                    .isEqualTo(code);
+            verify(mediaFileRepository, never()).save(any());
+            verify(presignedURLService, never()).generatePresignedPutUrl(any(), any(Duration.class), any(), any());
+        }
+
+        @Test
+        @DisplayName("허용 밖 확장자(a.gif) → UNSUPPORTED_FILE_EXTENSION, 행·서명 없음")
+        void gif_rejected() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+
+            assertRejected(single(file("a.gif")), ResultCode.UNSUPPORTED_FILE_EXTENSION);
+        }
+
+        @Test
+        @DisplayName("경로가 섞인 확장자(a.b/../c) → UNSUPPORTED_FILE_EXTENSION")
+        void pathInExtension_rejected() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+
+            assertRejected(single(file("a.b/../c")), ResultCode.UNSUPPORTED_FILE_EXTENSION);
+        }
+
+        @Test
+        @DisplayName("한 파일만 어긋나도 요청 전체를 거부한다")
+        void oneBadFile_rejectsWholeRequest() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+
+            assertRejected(new PresignedUrlCreateRequest(List.of(file("ok.jpg"), file("bad.bmp"))),
+                    ResultCode.UNSUPPORTED_FILE_EXTENSION);
+        }
+
+        @Test
+        @DisplayName("size = 50MB 통과, 50MB + 1 → FILE_TOO_LARGE")
+        void sizeLimit() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+            stubSaveAssigningIds(1L);
+            stubSign();
+
+            PresignedUrlResponse ok = mediaPresignService.issuePutUrls(user, TRIP_KEY,
+                    single(new FileInfo("a.jpg", "image/jpeg", MAX)));
+            assertThat(ok.presignedUrls()).hasSize(1);
+
+            assertThatThrownBy(() -> mediaPresignService.issuePutUrls(user, TRIP_KEY,
+                    single(new FileInfo("b.jpg", "image/jpeg", MAX + 1))))
+                    .isInstanceOf(CustomException.class)
+                    .extracting("resultCode")
+                    .isEqualTo(ResultCode.FILE_TOO_LARGE);
+        }
+
+        @Test
+        @DisplayName(".JPG 대문자 → image/jpeg, 확장자 없음 → jpg·image/jpeg")
+        void uppercaseAndNoExtension() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+            stubSaveAssigningIds(1L);
+            stubSign();
+
+            PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
+                    new PresignedUrlCreateRequest(List.of(file("A.JPG"), file("noext"))));
+
+            assertThat(response.presignedUrls()).extracting(PresignedUrl::contentType)
+                    .containsExactly("image/jpeg", "image/jpeg");
+            assertThat(response.presignedUrls().get(1).tempKey()).endsWith(".jpg");
+        }
+
+        @Test
+        @DisplayName("contentType 비어 있음·허용 밖 → 확장자 표준값, 허용 값 → 그 값")
+        void contentTypeResolution() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+            stubSaveAssigningIds(1L);
+            stubSign();
+
+            PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
+                    new PresignedUrlCreateRequest(List.of(
+                            new FileInfo("a.heic", null, 10L),
+                            new FileInfo("b.heic", "", 10L),
+                            new FileInfo("c.png", "application/octet-stream", 10L),
+                            new FileInfo("d.jpg", "image/webp", 10L))));
+
+            assertThat(response.presignedUrls()).extracting(PresignedUrl::contentType)
+                    .containsExactly("image/heic", "image/heic", "image/png", "image/webp");
+        }
+
+        @Test
+        @DisplayName("저장된 행에 contentType·originalSize가 들어가고, 같은 값으로 서명한다")
+        void storesAndSignsTypeAndSize() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+            stubSaveAssigningIds(1L);
+            stubSign();
+
+            PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
+                    single(new FileInfo("a.png", "image/png", 1234L)));
+
+            ArgumentCaptor<MediaFile> captor = ArgumentCaptor.forClass(MediaFile.class);
+            verify(mediaFileRepository).save(captor.capture());
+            assertThat(captor.getValue().getContentType()).isEqualTo("image/png");
+            assertThat(captor.getValue().getOriginalSize()).isEqualTo(1234L);
+            assertThat(captor.getValue().getMediaType()).isEqualTo("image/webp");
+
+            verify(presignedURLService).generatePresignedPutUrl(
+                    eq(response.presignedUrls().get(0).tempKey()), eq(TTL), eq("image/png"), eq(1234L));
+        }
+
+        @Test
+        @DisplayName("구 앱(fileName만) → 길이는 서명하지 않고 contentType은 확장자 표준값")
+        void legacyRequest_noLengthSigned() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+            stubSaveAssigningIds(1L);
+            stubSign();
+
+            mediaPresignService.issuePutUrls(user, TRIP_KEY, single(file("a.jpeg")));
+
+            verify(presignedURLService).generatePresignedPutUrl(any(), eq(TTL), eq("image/jpeg"), eq(null));
         }
     }
 
@@ -299,7 +431,7 @@ class MediaPresignServiceTest {
 
             verify(mediaFileRepository, never()).save(any());
             verify(mediaFileRepository, never()).saveAll(anyCollection());
-            verify(presignedURLService, times(2)).generatePresignedPutUrl(any(), eq(TTL));
+            verify(presignedURLService, times(2)).generatePresignedPutUrl(any(), eq(TTL), any(), any());
         }
 
         @Test
@@ -314,7 +446,7 @@ class MediaPresignServiceTest {
             assertThat(response.presignedUrls()).isEmpty();
             assertThat(response.skipped()).containsExactly(
                     new Skipped(101L, PresignedUrlRenewResponse.ALREADY_REGISTERED));
-            verify(presignedURLService, never()).generatePresignedPutUrl(any(), any(Duration.class));
+            verify(presignedURLService, never()).generatePresignedPutUrl(any(), any(Duration.class), any(), any());
         }
 
         @Test
@@ -361,7 +493,32 @@ class MediaPresignServiceTest {
                     .isInstanceOf(CustomException.class)
                     .extracting("resultCode")
                     .isEqualTo(ResultCode.ACCESS_DENIED);
-            verify(presignedURLService, never()).generatePresignedPutUrl(any(), any(Duration.class));
+            verify(presignedURLService, never()).generatePresignedPutUrl(any(), any(Duration.class), any(), any());
+        }
+
+        @Test
+        @DisplayName("재서명은 행에 저장된 contentType·originalSize로 서명한다(없으면 뺀다)")
+        void renew_usesStoredTypeAndSize() {
+            MediaFile withMeta = MediaFile.builder()
+                    .mediaFileId(101L)
+                    .trip(trip)
+                    .mediaKey("processed/42/u101.webp")
+                    .tempKey("temp/42/u101.png")
+                    .finalKey("processed/42/u101.webp")
+                    .contentType("image/png")
+                    .originalSize(1234L)
+                    .build();
+            MediaFile old = row(102L, trip, null);
+            given(mediaFileRepository.findAllById(List.of(101L, 102L))).willReturn(List.of(withMeta, old));
+            stubSign();
+
+            PresignedUrlRenewResponse response = mediaPresignService.renewPutUrls(user, TRIP_KEY,
+                    new PresignedUrlRenewRequest(List.of(101L, 102L)));
+
+            verify(presignedURLService).generatePresignedPutUrl("temp/42/u101.png", TTL, "image/png", 1234L);
+            verify(presignedURLService).generatePresignedPutUrl("temp/42/u102.jpg", TTL, null, null);
+            assertThat(response.presignedUrls()).extracting(PresignedUrl::contentType)
+                    .containsExactly("image/png", null);
         }
 
         @Test
@@ -374,7 +531,7 @@ class MediaPresignServiceTest {
                     new PresignedUrlRenewRequest(List.of(101L, 101L)));
 
             assertThat(response.presignedUrls()).hasSize(1);
-            verify(presignedURLService, times(1)).generatePresignedPutUrl(any(), any(Duration.class));
+            verify(presignedURLService, times(1)).generatePresignedPutUrl(any(), any(Duration.class), any(), any());
         }
     }
 }

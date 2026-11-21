@@ -24,10 +24,16 @@ public class PresignedURLService {
 
   }
 
-  public PresignedPut generatePresignedPutUrl(String key, Duration duration) {
+  /**
+   * contentType·contentLength를 서명에 묶는다. 업로드하는 쪽은 같은 Content-Type·Content-Length로 PUT해야 하고,
+   * 다르면 403이다. null인 값은 서명에서 빠진다(구 앱·이전 업로드 행).
+   */
+  public PresignedPut generatePresignedPutUrl(String key, Duration duration, String contentType, Long contentLength) {
     PutObjectRequest putObjectRequest = PutObjectRequest.builder()
             .bucket(bucketName)
             .key(key)
+            .contentType(contentType)
+            .contentLength(contentLength)
             .build();
 
     PutObjectPresignRequest presignRequest = PutObjectPresignRequest.builder()

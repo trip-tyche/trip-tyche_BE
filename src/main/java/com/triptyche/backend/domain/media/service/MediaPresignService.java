@@ -42,10 +42,13 @@ public class MediaPresignService {
     public PresignedUrlResponse issuePutUrls(User user, String tripKey, PresignedUrlCreateRequest request) {
         Trip trip = tripAccessGuard.validateAccessibleTripByKey(tripKey, user);
 
+        // 하나라도 규칙에 어긋나면 행을 만들기 전에 요청 전체를 거부한다.
+        request.files().forEach(MediaUploadPolicy::validate);
+
         List<PresignedUrl> presignedUrls = request.files().stream()
                 .map(file -> {
                     String uuid = UUID.randomUUID().toString();
-                    String extension = extractExtension(file.fileName());
+                    String extension = MediaUploadPolicy.extensionOf(file.fileName());
                     String tempKey = S3KeyResolver.buildTempKey(trip.getTripId(), uuid, extension);
                     String finalKey = S3KeyResolver.buildFinalKey(trip.getTripId(), uuid);
 
@@ -55,6 +58,8 @@ public class MediaPresignService {
                             .mediaKey(finalKey)
                             .tempKey(tempKey)
                             .finalKey(finalKey)
+                            .contentType(MediaUploadPolicy.resolveContentType(extension, file.contentType()))
+                            .originalSize(file.size())
                             .build();
                     return sign(mediaFileRepository.save(mf));
                 })
@@ -97,17 +102,15 @@ public class MediaPresignService {
         return new PresignedUrlRenewResponse(presignedUrls, skipped);
     }
 
+    /**
+     * 행에 저장된 contentType·originalSize를 서명에 묶는다. 발급과 재서명이 같은 값으로 서명하도록 이 경로 하나만 쓴다.
+     * 값이 null인 행(이전 업로드·구 앱)은 그 항목을 서명에서 뺀다.
+     */
     private PresignedUrl sign(MediaFile mf) {
-        PresignedPut put = presignedURLService.generatePresignedPutUrl(mf.getTempKey(), PRESIGNED_URL_TTL);
+        PresignedPut put = presignedURLService.generatePresignedPutUrl(
+                mf.getTempKey(), PRESIGNED_URL_TTL, mf.getContentType(), mf.getOriginalSize());
         String expiresAt = put.expiresAt().truncatedTo(ChronoUnit.SECONDS).toString();
         return new PresignedUrl(mf.getMediaFileId(), mf.getTempKey(), mf.getTempKey(), mf.getFinalKey(),
-                put.url(), expiresAt);
-    }
-
-    private static String extractExtension(String fileName) {
-        if (fileName == null) return "jpg";
-        int dot = fileName.lastIndexOf('.');
-        if (dot < 0 || dot == fileName.length() - 1) return "jpg";
-        return fileName.substring(dot + 1).toLowerCase();
+                put.url(), expiresAt, mf.getContentType());
     }
 }
