@@ -11,7 +11,8 @@ public record PresignedUrlResponse(
       String fileKey,
       String tempKey,
       String finalKey,
-      String presignedPutUrl
+      String presignedPutUrl,
+      String expiresAt
   ) {
 
   }

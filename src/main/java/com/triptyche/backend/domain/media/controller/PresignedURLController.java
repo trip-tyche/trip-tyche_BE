@@ -1,6 +1,8 @@
 package com.triptyche.backend.domain.media.controller;
 
 import com.triptyche.backend.domain.media.dto.PresignedUrlCreateRequest;
+import com.triptyche.backend.domain.media.dto.PresignedUrlRenewRequest;
+import com.triptyche.backend.domain.media.dto.PresignedUrlRenewResponse;
 import com.triptyche.backend.domain.media.dto.PresignedUrlResponse;
 import com.triptyche.backend.domain.media.service.MediaPresignService;
 import com.triptyche.backend.domain.user.model.User;
@@ -33,5 +35,16 @@ public class PresignedURLController {
           @Valid @RequestBody PresignedUrlCreateRequest request) {
 
     return RestResponse.success(mediaPresignService.issuePutUrls(user, tripKey, request));
+  }
+
+  @Operation(summary = "Presigned URL 재서명",
+          description = "처리 요청 전인 미디어의 같은 키로 PUT URL을 다시 발급한다. 새 행을 만들지 않는다.")
+  @PostMapping("{tripKey}/presigned-url/renew")
+  public RestResponse<PresignedUrlRenewResponse> renewPresignedUrl(
+          @CurrentUser User user,
+          @PathVariable String tripKey,
+          @Valid @RequestBody PresignedUrlRenewRequest request) {
+
+    return RestResponse.success(mediaPresignService.renewPutUrls(user, tripKey, request));
   }
 }

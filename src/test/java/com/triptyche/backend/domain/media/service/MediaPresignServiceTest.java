@@ -1,23 +1,34 @@
 package com.triptyche.backend.domain.media.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.triptyche.backend.domain.media.dto.PresignedUrlCreateRequest;
 import com.triptyche.backend.domain.media.dto.PresignedUrlCreateRequest.FileInfo;
+import com.triptyche.backend.domain.media.dto.PresignedUrlRenewRequest;
+import com.triptyche.backend.domain.media.dto.PresignedUrlRenewResponse;
+import com.triptyche.backend.domain.media.dto.PresignedUrlRenewResponse.Skipped;
 import com.triptyche.backend.domain.media.dto.PresignedUrlResponse;
 import com.triptyche.backend.domain.media.dto.PresignedUrlResponse.PresignedUrl;
 import com.triptyche.backend.domain.media.model.MediaFile;
+import com.triptyche.backend.domain.media.model.ProcessingStatus;
 import com.triptyche.backend.domain.media.repository.MediaFileRepository;
 import com.triptyche.backend.domain.trip.model.Trip;
 import com.triptyche.backend.domain.trip.service.TripAccessGuard;
 import com.triptyche.backend.domain.user.model.User;
+import com.triptyche.backend.global.common.ResultCode;
+import com.triptyche.backend.global.exception.CustomException;
 import com.triptyche.backend.global.s3.PresignedURLService;
+import com.triptyche.backend.global.s3.PresignedURLService.PresignedPut;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,6 +40,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class MediaPresignServiceTest {
@@ -47,6 +59,9 @@ class MediaPresignServiceTest {
 
     private static final String TRIP_KEY = "TRIP-KEY-001";
     private static final Long TRIP_ID = 42L;
+    private static final Duration TTL = Duration.ofMinutes(10);
+    // presigner가 돌려주는 만료 시각(서명 시각 + TTL). 밀리초는 응답에서 잘린다.
+    private static final Instant EXPIRES_AT = Instant.parse("2026-11-21T03:10:00.789Z");
 
     private User user;
     private Trip trip;
@@ -69,6 +84,21 @@ class MediaPresignServiceTest {
                 .build();
     }
 
+    /** JPA처럼 넘겨받은 엔티티에 id를 채워 그대로 돌려준다. */
+    private void stubSaveAssigningIds(long firstId) {
+        AtomicLong idSeq = new AtomicLong(firstId);
+        given(mediaFileRepository.save(any(MediaFile.class))).willAnswer(inv -> {
+            MediaFile mf = inv.getArgument(0);
+            ReflectionTestUtils.setField(mf, "mediaFileId", idSeq.getAndIncrement());
+            return mf;
+        });
+    }
+
+    private void stubSign() {
+        given(presignedURLService.generatePresignedPutUrl(any(), any(Duration.class)))
+                .willAnswer(inv -> new PresignedPut("https://s3.example.com/put?key=" + inv.getArgument(0), EXPIRES_AT));
+    }
+
     @Nested
     @DisplayName("issuePutUrls()")
     class IssuePutUrls {
@@ -78,23 +108,8 @@ class MediaPresignServiceTest {
         void issuePutUrls_multipleFiles_returnsNResults() {
             // given
             given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
-
-            AtomicLong idSeq = new AtomicLong(100L);
-            given(mediaFileRepository.save(any(MediaFile.class))).willAnswer(inv -> {
-                MediaFile mf = inv.getArgument(0);
-                // simulate JPA id assignment via reflection is not needed — we use a stub
-                MediaFile saved = MediaFile.builder()
-                        .trip(mf.getTrip())
-                        .mediaType(mf.getMediaType())
-                        .mediaKey(mf.getMediaKey())
-                        .tempKey(mf.getTempKey())
-                        .finalKey(mf.getFinalKey())
-                        .mediaFileId(idSeq.getAndIncrement())
-                        .build();
-                return saved;
-            });
-            given(presignedURLService.generatePresignedPutUrl(any(), any(Duration.class)))
-                    .willAnswer(inv -> "https://s3.example.com/put?key=" + inv.getArgument(0));
+            stubSaveAssigningIds(100L);
+            stubSign();
 
             PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(
                     new FileInfo("photo1.jpg"),
@@ -133,21 +148,8 @@ class MediaPresignServiceTest {
         void issuePutUrls_savesMediaFileWithCorrectFields() {
             // given
             given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
-
-            AtomicLong idSeq = new AtomicLong(1L);
-            given(mediaFileRepository.save(any(MediaFile.class))).willAnswer(inv -> {
-                MediaFile mf = inv.getArgument(0);
-                return MediaFile.builder()
-                        .mediaFileId(idSeq.getAndIncrement())
-                        .trip(mf.getTrip())
-                        .mediaType(mf.getMediaType())
-                        .mediaKey(mf.getMediaKey())
-                        .tempKey(mf.getTempKey())
-                        .finalKey(mf.getFinalKey())
-                        .build();
-            });
-            given(presignedURLService.generatePresignedPutUrl(any(), any(Duration.class)))
-                    .willReturn("https://s3.example.com/put");
+            stubSaveAssigningIds(1L);
+            stubSign();
 
             PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(
                     new FileInfo("img.jpg"),
@@ -180,21 +182,8 @@ class MediaPresignServiceTest {
         void issuePutUrls_callsPresignedUrlServiceWithTempKey() {
             // given
             given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
-
-            AtomicLong idSeq = new AtomicLong(1L);
-            given(mediaFileRepository.save(any(MediaFile.class))).willAnswer(inv -> {
-                MediaFile mf = inv.getArgument(0);
-                return MediaFile.builder()
-                        .mediaFileId(idSeq.getAndIncrement())
-                        .trip(mf.getTrip())
-                        .mediaType(mf.getMediaType())
-                        .mediaKey(mf.getMediaKey())
-                        .tempKey(mf.getTempKey())
-                        .finalKey(mf.getFinalKey())
-                        .build();
-            });
-            given(presignedURLService.generatePresignedPutUrl(any(), any(Duration.class)))
-                    .willReturn("https://s3.example.com/put");
+            stubSaveAssigningIds(1L);
+            stubSign();
 
             PresignedUrlCreateRequest request = new PresignedUrlCreateRequest(List.of(
                     new FileInfo("photo.jpg")
@@ -205,7 +194,20 @@ class MediaPresignServiceTest {
 
             // then
             String usedTempKey = response.presignedUrls().get(0).tempKey();
-            verify(presignedURLService).generatePresignedPutUrl(eq(usedTempKey), any(Duration.class));
+            verify(presignedURLService).generatePresignedPutUrl(eq(usedTempKey), eq(TTL));
+        }
+
+        @Test
+        @DisplayName("expiresAt은 서명 결과의 만료 시각(서명 시각 + TTL)을 UTC ISO-8601 초 단위로 싣는다")
+        void issuePutUrls_expiresAtFromSignature() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+            stubSaveAssigningIds(1L);
+            stubSign();
+
+            PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
+                    new PresignedUrlCreateRequest(List.of(new FileInfo("photo.jpg"))));
+
+            assertThat(response.presignedUrls().get(0).expiresAt()).isEqualTo("2026-11-21T03:10:00Z");
         }
     }
 
@@ -216,19 +218,8 @@ class MediaPresignServiceTest {
         @BeforeEach
         void stubCommon() {
             given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
-            given(mediaFileRepository.save(any(MediaFile.class))).willAnswer(inv -> {
-                MediaFile mf = inv.getArgument(0);
-                return MediaFile.builder()
-                        .mediaFileId(1L)
-                        .trip(mf.getTrip())
-                        .mediaType(mf.getMediaType())
-                        .mediaKey(mf.getMediaKey())
-                        .tempKey(mf.getTempKey())
-                        .finalKey(mf.getFinalKey())
-                        .build();
-            });
-            given(presignedURLService.generatePresignedPutUrl(any(), any(Duration.class)))
-                    .willReturn("https://s3.example.com/put");
+            stubSaveAssigningIds(1L);
+            stubSign();
         }
 
         @Test
@@ -259,6 +250,131 @@ class MediaPresignServiceTest {
             PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY, request);
 
             assertThat(response.presignedUrls().get(0).tempKey()).endsWith(".jpg");
+        }
+    }
+
+    @Nested
+    @DisplayName("renewPutUrls()")
+    class RenewPutUrls {
+
+        private MediaFile row(Long id, Trip t, ProcessingStatus status) {
+            return MediaFile.builder()
+                    .mediaFileId(id)
+                    .trip(t)
+                    .mediaType("image/webp")
+                    .mediaKey("processed/" + t.getTripId() + "/u" + id + ".webp")
+                    .tempKey("temp/" + t.getTripId() + "/u" + id + ".jpg")
+                    .finalKey("processed/" + t.getTripId() + "/u" + id + ".webp")
+                    .processingStatus(status)
+                    .build();
+        }
+
+        @BeforeEach
+        void stubTrip() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+        }
+
+        @Test
+        @DisplayName("미등록 행 2개 → 같은 키로 2건 재서명, 새 행 저장 없음")
+        void renew_unregisteredRows_resignsSameKeys() {
+            MediaFile a = row(101L, trip, null);
+            MediaFile b = row(102L, trip, null);
+            given(mediaFileRepository.findAllById(List.of(101L, 102L))).willReturn(List.of(a, b));
+            stubSign();
+
+            PresignedUrlRenewResponse response = mediaPresignService.renewPutUrls(user, TRIP_KEY,
+                    new PresignedUrlRenewRequest(List.of(101L, 102L)));
+
+            assertThat(response.presignedUrls()).hasSize(2);
+            assertThat(response.skipped()).isEmpty();
+            PresignedUrl first = response.presignedUrls().get(0);
+            assertThat(first.mediaFileId()).isEqualTo(101L);
+            assertThat(first.tempKey()).isEqualTo(a.getTempKey());
+            assertThat(first.fileKey()).isEqualTo(a.getTempKey());
+            assertThat(first.finalKey()).isEqualTo(a.getFinalKey());
+            assertThat(first.presignedPutUrl()).contains(a.getTempKey());
+            assertThat(first.expiresAt()).isEqualTo("2026-11-21T03:10:00Z");
+            assertThat(response.presignedUrls().get(1).tempKey()).isEqualTo(b.getTempKey());
+            assertThat(a.getTempKey()).isEqualTo("temp/42/u101.jpg");
+
+            verify(mediaFileRepository, never()).save(any());
+            verify(mediaFileRepository, never()).saveAll(anyCollection());
+            verify(presignedURLService, times(2)).generatePresignedPutUrl(any(), eq(TTL));
+        }
+
+        @Test
+        @DisplayName("UPLOADED 행 → skipped에 ALREADY_REGISTERED, 서명 없음")
+        void renew_uploadedRow_skippedAlreadyRegistered() {
+            given(mediaFileRepository.findAllById(List.of(101L)))
+                    .willReturn(List.of(row(101L, trip, ProcessingStatus.UPLOADED)));
+
+            PresignedUrlRenewResponse response = mediaPresignService.renewPutUrls(user, TRIP_KEY,
+                    new PresignedUrlRenewRequest(List.of(101L)));
+
+            assertThat(response.presignedUrls()).isEmpty();
+            assertThat(response.skipped()).containsExactly(
+                    new Skipped(101L, PresignedUrlRenewResponse.ALREADY_REGISTERED));
+            verify(presignedURLService, never()).generatePresignedPutUrl(any(), any(Duration.class));
+        }
+
+        @Test
+        @DisplayName("tempKey 없는 v1 행 → skipped에 ALREADY_REGISTERED")
+        void renew_legacyRow_skippedAlreadyRegistered() {
+            MediaFile legacy = MediaFile.builder()
+                    .mediaFileId(101L)
+                    .trip(trip)
+                    .mediaKey("originals/TRIP/a.jpg")
+                    .build();
+            given(mediaFileRepository.findAllById(List.of(101L))).willReturn(List.of(legacy));
+
+            PresignedUrlRenewResponse response = mediaPresignService.renewPutUrls(user, TRIP_KEY,
+                    new PresignedUrlRenewRequest(List.of(101L)));
+
+            assertThat(response.skipped()).containsExactly(
+                    new Skipped(101L, PresignedUrlRenewResponse.ALREADY_REGISTERED));
+        }
+
+        @Test
+        @DisplayName("없는 id → skipped에 NOT_FOUND, 나머지 id는 정상 발급")
+        void renew_missingId_skippedNotFoundOthersIssued() {
+            given(mediaFileRepository.findAllById(List.of(101L, 999L)))
+                    .willReturn(List.of(row(101L, trip, null)));
+            stubSign();
+
+            PresignedUrlRenewResponse response = mediaPresignService.renewPutUrls(user, TRIP_KEY,
+                    new PresignedUrlRenewRequest(List.of(101L, 999L)));
+
+            assertThat(response.presignedUrls()).extracting(PresignedUrl::mediaFileId).containsExactly(101L);
+            assertThat(response.skipped()).containsExactly(
+                    new Skipped(999L, PresignedUrlRenewResponse.NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("다른 여행 행이 섞이면 → 요청 전체 ACCESS_DENIED, 서명 없음")
+        void renew_otherTripRow_accessDenied() {
+            Trip otherTrip = Trip.builder().tripId(99L).tripTitle("남의 여행").user(user).build();
+            given(mediaFileRepository.findAllById(List.of(101L, 201L)))
+                    .willReturn(List.of(row(101L, trip, null), row(201L, otherTrip, null)));
+
+            assertThatThrownBy(() -> mediaPresignService.renewPutUrls(user, TRIP_KEY,
+                    new PresignedUrlRenewRequest(List.of(101L, 201L))))
+                    .isInstanceOf(CustomException.class)
+                    .extracting("resultCode")
+                    .isEqualTo(ResultCode.ACCESS_DENIED);
+            verify(presignedURLService, never()).generatePresignedPutUrl(any(), any(Duration.class));
+        }
+
+        @Test
+        @DisplayName("요청 안의 같은 id는 한 번만 서명한다")
+        void renew_duplicateIds_signedOnce() {
+            given(mediaFileRepository.findAllById(List.of(101L))).willReturn(List.of(row(101L, trip, null)));
+            stubSign();
+
+            PresignedUrlRenewResponse response = mediaPresignService.renewPutUrls(user, TRIP_KEY,
+                    new PresignedUrlRenewRequest(List.of(101L, 101L)));
+
+            assertThat(response.presignedUrls()).hasSize(1);
+            verify(presignedURLService, times(1)).generatePresignedPutUrl(any(), any(Duration.class));
         }
     }
 }

@@ -1,6 +1,9 @@
 package com.triptyche.backend.domain.media.service;
 
 import com.triptyche.backend.domain.media.dto.PresignedUrlCreateRequest;
+import com.triptyche.backend.domain.media.dto.PresignedUrlRenewRequest;
+import com.triptyche.backend.domain.media.dto.PresignedUrlRenewResponse;
+import com.triptyche.backend.domain.media.dto.PresignedUrlRenewResponse.Skipped;
 import com.triptyche.backend.domain.media.dto.PresignedUrlResponse;
 import com.triptyche.backend.domain.media.dto.PresignedUrlResponse.PresignedUrl;
 import com.triptyche.backend.domain.media.model.MediaFile;
@@ -8,11 +11,19 @@ import com.triptyche.backend.domain.media.repository.MediaFileRepository;
 import com.triptyche.backend.domain.trip.model.Trip;
 import com.triptyche.backend.domain.trip.service.TripAccessGuard;
 import com.triptyche.backend.domain.user.model.User;
+import com.triptyche.backend.global.common.ResultCode;
+import com.triptyche.backend.global.exception.CustomException;
 import com.triptyche.backend.global.s3.PresignedURLService;
+import com.triptyche.backend.global.s3.PresignedURLService.PresignedPut;
 import com.triptyche.backend.global.s3.S3KeyResolver;
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,14 +56,52 @@ public class MediaPresignService {
                             .tempKey(tempKey)
                             .finalKey(finalKey)
                             .build();
-                    MediaFile saved = mediaFileRepository.save(mf);
-
-                    String presignedPutUrl = presignedURLService.generatePresignedPutUrl(tempKey, PRESIGNED_URL_TTL);
-                    return new PresignedUrl(saved.getMediaFileId(), tempKey, tempKey, finalKey, presignedPutUrl);
+                    return sign(mediaFileRepository.save(mf));
                 })
                 .toList();
 
         return new PresignedUrlResponse(presignedUrls);
+    }
+
+    /**
+     * 아직 처리 요청 전인 행의 tempKey로 PUT URL을 다시 서명한다. 새 행을 만들지 않고 키도 바꾸지 않는다.
+     */
+    @Transactional(readOnly = true)
+    public PresignedUrlRenewResponse renewPutUrls(User user, String tripKey, PresignedUrlRenewRequest request) {
+        Trip trip = tripAccessGuard.validateAccessibleTripByKey(tripKey, user);
+
+        List<Long> ids = request.mediaFileIds().stream().distinct().toList();
+        Map<Long, MediaFile> byId = mediaFileRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(MediaFile::getMediaFileId, Function.identity()));
+
+        byId.values().forEach(mf -> {
+            if (!mf.getTrip().getTripId().equals(trip.getTripId())) {
+                throw new CustomException(ResultCode.ACCESS_DENIED);
+            }
+        });
+
+        List<PresignedUrl> presignedUrls = new ArrayList<>();
+        List<Skipped> skipped = new ArrayList<>();
+        for (Long id : ids) {
+            MediaFile mf = byId.get(id);
+            if (mf == null) {
+                skipped.add(new Skipped(id, PresignedUrlRenewResponse.NOT_FOUND));
+            } else if (mf.getProcessingStatus() != null || mf.getTempKey() == null) {
+                // tempKey가 없는 행은 v1·시드로 이미 등록된 행이다.
+                skipped.add(new Skipped(id, PresignedUrlRenewResponse.ALREADY_REGISTERED));
+            } else {
+                presignedUrls.add(sign(mf));
+            }
+        }
+
+        return new PresignedUrlRenewResponse(presignedUrls, skipped);
+    }
+
+    private PresignedUrl sign(MediaFile mf) {
+        PresignedPut put = presignedURLService.generatePresignedPutUrl(mf.getTempKey(), PRESIGNED_URL_TTL);
+        String expiresAt = put.expiresAt().truncatedTo(ChronoUnit.SECONDS).toString();
+        return new PresignedUrl(mf.getMediaFileId(), mf.getTempKey(), mf.getTempKey(), mf.getFinalKey(),
+                put.url(), expiresAt);
     }
 
     private static String extractExtension(String fileName) {
