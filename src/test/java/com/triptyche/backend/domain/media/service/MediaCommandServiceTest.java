@@ -1,5 +1,8 @@
 package com.triptyche.backend.domain.media.service;
 
+import static org.mockito.ArgumentMatchers.eq;
+import com.triptyche.backend.domain.media.dto.MediaLocationEditRequest;
+import com.triptyche.backend.domain.media.dto.MediaBatchEditRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -668,6 +671,99 @@ class MediaCommandServiceTest {
                     .extracting(MediaFilesS3DeleteRequestedEvent::mediaKeys)
                     .asList()
                     .containsExactlyInAnyOrder("processed/42/a.webp", "processed/42/a_thumb.webp", "processed/42/b.webp");
+        }
+    }
+
+    @Nested
+    @DisplayName("여행 소속 검사 (IDOR)")
+    class TripScope {
+
+        private Trip otherTrip() {
+            return Trip.builder().tripId(OTHER_TRIP_ID).tripTitle("남의 여행").user(user).build();
+        }
+
+        @Test
+        @DisplayName("일괄 수정에 다른 여행의 사진이 섞이면 ACCESS_DENIED이고 아무것도 바뀌지 않는다")
+        void update_givenForeignRow_throwsAccessDenied() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+            MediaFile mine = v2Row(1L, trip, ProcessingStatus.PROCESSED);
+            MediaFile foreign = v2Row(2L, otherTrip(), ProcessingStatus.PROCESSED);
+            given(mediaFileRepository.findAllById(List.of(1L, 2L))).willReturn(List.of(mine, foreign));
+            LocalDateTime newDate = LocalDateTime.of(2025, 5, 5, 5, 5);
+            MediaBatchEditRequest request = new MediaBatchEditRequest(List.of(
+                    new MediaBatchEditRequest.MediaFileUpdateRequest(1L, newDate, 1.0, 2.0),
+                    new MediaBatchEditRequest.MediaFileUpdateRequest(2L, newDate, 1.0, 2.0)));
+
+            assertThatThrownBy(() -> mediaCommandService.updateMultipleMediaFiles(user, TRIP_KEY, request))
+                    .isInstanceOf(CustomException.class)
+                    .extracting(e -> ((CustomException) e).getResultCode())
+                    .isEqualTo(ResultCode.ACCESS_DENIED);
+            assertThat(foreign.getRecordDate()).isNull();
+            assertThat(mine.getRecordDate()).isNull();
+            verify(eventPublisher, never()).publishEvent(any());
+        }
+
+        @Test
+        @DisplayName("일괄 삭제에 다른 여행의 사진이 섞이면 ACCESS_DENIED이고 아무것도 지우지 않는다")
+        void delete_givenForeignRow_throwsAccessDenied() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+            MediaFile mine = v2Row(1L, trip, ProcessingStatus.PROCESSED);
+            MediaFile foreign = v2Row(2L, otherTrip(), ProcessingStatus.PROCESSED);
+            given(mediaFileRepository.findAllById(List.of(1L, 2L))).willReturn(List.of(mine, foreign));
+
+            assertThatThrownBy(() -> mediaCommandService.deleteMultipleMediaFiles(
+                    user, TRIP_KEY, new MediaBatchDeleteRequest(List.of(1L, 2L))))
+                    .isInstanceOf(CustomException.class)
+                    .extracting(e -> ((CustomException) e).getResultCode())
+                    .isEqualTo(ResultCode.ACCESS_DENIED);
+            verify(mediaFileRepository, never()).deleteAll(any());
+            verify(eventPublisher, never()).publishEvent(any());
+        }
+
+        @Test
+        @DisplayName("다른 여행의 사진 위치는 수정할 수 없다")
+        void updateLocation_givenForeignRow_throwsAccessDenied() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+            MediaFile foreign = v2Row(2L, otherTrip(), ProcessingStatus.PROCESSED);
+            given(mediaFileRepository.findById(2L)).willReturn(java.util.Optional.of(foreign));
+
+            assertThatThrownBy(() -> mediaCommandService.updateImageLocation(
+                    user, TRIP_KEY, 2L, new MediaLocationEditRequest(1.0, 2.0)))
+                    .isInstanceOf(CustomException.class)
+                    .extracting(e -> ((CustomException) e).getResultCode())
+                    .isEqualTo(ResultCode.ACCESS_DENIED);
+            assertThat(foreign.getLatitude()).isNull();
+            verify(pinPointService, never()).assignPinPointWithQuery(any(), any(), any());
+        }
+    }
+
+    @Nested
+    @DisplayName("requestProcessing() 입력 기본값")
+    class RequestProcessingDefaults {
+
+        @Test
+        @DisplayName("recordDate·위경도가 없거나 날짜 형식이 틀려도 500 없이 '날짜 없음'·'위치 없음'으로 등록한다")
+        void missingOrMalformedMetadata_registersWithDefaults() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+            stubBuildUrl();
+            MediaFile noMeta = v2Row(1L, trip, null);
+            MediaFile badDate = v2Row(2L, trip, null);
+            given(mediaFileRepository.findAllByIdForUpdate(any())).willReturn(List.of(noMeta, badDate));
+            given(pinPointService.findAllByTripId(TRIP_ID)).willReturn(new java.util.ArrayList<>());
+
+            MediaProcessingResponse response = mediaCommandService.requestProcessing(user, TRIP_KEY,
+                    new MediaProcessingRequest(List.of(
+                            new MediaProcessingRequest.Item(1L, null, null, null),
+                            new MediaProcessingRequest.Item(2L, "not-a-date", 37.5, 127.0))));
+
+            assertThat(response.items()).extracting(MediaProcessingResponse.Item::status)
+                    .containsExactly("UPLOADED", "UPLOADED");
+            assertThat(noMeta.getRecordDate()).isEqualTo(MediaFile.UNKNOWN_RECORD_DATE);
+            assertThat(noMeta.getLatitude()).isEqualTo(0.0);
+            assertThat(noMeta.getLongitude()).isEqualTo(0.0);
+            assertThat(badDate.getRecordDate()).isEqualTo(MediaFile.UNKNOWN_RECORD_DATE);
+            assertThat(badDate.getLatitude()).isEqualTo(37.5);
+            verify(pinPointService).assignPinPoint(any(), eq(trip), eq(0.0), eq(0.0));
         }
     }
 }

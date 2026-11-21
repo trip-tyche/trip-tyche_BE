@@ -30,6 +30,7 @@ import com.triptyche.backend.global.s3.S3KeyResolver;
 import com.triptyche.backend.global.s3.S3UploadService;
 import com.triptyche.backend.global.util.DateFormatter;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -40,10 +41,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class MediaCommandService {
@@ -146,8 +149,8 @@ public class MediaCommandService {
             .map(MediaBatchEditRequest.MediaFileUpdateRequest::mediaFileId)
             .toList();
 
-    Map<Long, MediaFile> mediaFileMap = mediaFileRepository.findAllById(mediaFileIds).stream()
-            .collect(Collectors.toMap(MediaFile::getMediaFileId, mf -> mf));
+    // 다른 여행의 사진 id가 섞이면 ACCESS_DENIED. 접근 가능한 여행 하나로 남의 사진을 고치지 못하게 한다.
+    Map<Long, MediaFile> mediaFileMap = MediaFileRows.byIdInTrip(mediaFileRepository.findAllById(mediaFileIds), trip);
 
     if (mediaFileMap.size() != mediaFileIds.size()) {
       throw new CustomException(ResultCode.MEDIA_FILE_NOT_FOUND);
@@ -185,6 +188,8 @@ public class MediaCommandService {
     boolean isOwner = trip.isOwner(user);
 
     List<MediaFile> mediaFiles = mediaFileRepository.findAllById(request.mediaFileIds());
+    // 다른 여행의 사진 id가 섞이면 아무것도 지우지 않고 ACCESS_DENIED. 없는 id는 지금처럼 건너뛴다.
+    MediaFileRows.byIdInTrip(mediaFiles, trip);
 
     List<String> mediaKeys = mediaFiles.stream()
             .flatMap(mf -> {
@@ -230,6 +235,7 @@ public class MediaCommandService {
     Trip trip = tripAccessGuard.validateAccessibleTripByKey(tripKey, user);
     MediaFile mf = mediaFileRepository.findById(mediaFileId)
             .orElseThrow(() -> new CustomException(ResultCode.MEDIA_FILE_NOT_FOUND));
+    MediaFileRows.byIdInTrip(List.of(mf), trip);
 
     PinPoint pinPoint = pinPointService.assignPinPointWithQuery(trip, request.latitude(), request.longitude());
     mf.updateLocation(request.latitude(), request.longitude(), pinPoint);
@@ -329,14 +335,28 @@ public class MediaCommandService {
 
   private void register(MediaFile mf, MediaProcessingRequest.Item reqItem, Trip trip,
                         List<PinPoint> existingPinPoints) {
-    LocalDateTime recordDate = DateFormatter.convertToLocalDateTime(reqItem.recordDate());
-    PinPoint pinPoint = pinPointService.assignPinPoint(
-            existingPinPoints, trip, reqItem.latitude(), reqItem.longitude());
+    // EXIF가 없거나 깨진 사진도 배치 전체를 500으로 만들지 않는다. 앱의 기본값과 같은 "날짜 없음"·"위치 없음"으로 둔다.
+    LocalDateTime recordDate = parseRecordDateOrUnknown(reqItem.recordDate());
+    double latitude = reqItem.latitude() != null ? reqItem.latitude() : 0.0;
+    double longitude = reqItem.longitude() != null ? reqItem.longitude() : 0.0;
+    PinPoint pinPoint = pinPointService.assignPinPoint(existingPinPoints, trip, latitude, longitude);
     mf.updateRecordDate(recordDate);
-    mf.updateLocation(reqItem.latitude(), reqItem.longitude(), pinPoint);
+    mf.updateLocation(latitude, longitude, pinPoint);
     mf.updateMediaLink(s3KeyResolver.buildUrl(mf.getTempKey()));
     mf.markUploaded();
     publishRegistered(mf);
+  }
+
+  private static LocalDateTime parseRecordDateOrUnknown(String value) {
+    if (value == null || value.isBlank()) {
+      return MediaFile.UNKNOWN_RECORD_DATE;
+    }
+    try {
+      return DateFormatter.convertToLocalDateTime(value);
+    } catch (DateTimeParseException e) {
+      log.warn("[media] 처리 요청의 recordDate 형식 오류 — 날짜 없음으로 저장. length: {}", value.length());
+      return MediaFile.UNKNOWN_RECORD_DATE;
+    }
   }
 
   /** 워커 enqueue는 ImageProcessingPublisher가 커밋 뒤(AFTER_COMMIT)에 한다. 롤백되면 나가지 않는다. */

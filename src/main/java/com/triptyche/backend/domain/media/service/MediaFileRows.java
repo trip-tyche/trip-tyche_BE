@@ -10,7 +10,9 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * 클라이언트가 보낸 mediaFileId 목록으로 읽은 행의 공통 규칙. 처리 요청·재처리·재서명이 같이 쓴다.
+ * 클라이언트가 보낸 mediaFileId 목록으로 읽은 행의 공통 규칙.
+ * 처리 요청·재처리·재서명·일괄 수정·삭제·위치 수정이 같이 쓴다. 여행 접근 권한은 여행 단위로만 검사되므로,
+ * 행이 그 여행 소속인지는 반드시 여기서 확인한다.
  */
 final class MediaFileRows {
 
