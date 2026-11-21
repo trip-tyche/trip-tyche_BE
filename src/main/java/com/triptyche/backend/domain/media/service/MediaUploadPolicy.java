@@ -51,14 +51,22 @@ final class MediaUploadPolicy {
     return fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
   }
 
-  /** 요청 contentType이 허용 형식이면 그 값, 비었거나 허용 밖이면 확장자의 표준값. 서명할 값을 서버가 확정한다. */
-  static String resolveContentType(String extension, String requested) {
-    if (requested != null) {
-      String normalized = requested.trim().toLowerCase(Locale.ROOT);
+  /**
+   * 서명할 contentType. 서버가 확정한다.
+   * 구 앱은 fileName만 보내고(size·contentType 둘 다 없음) 응답의 contentType을 모른 채 file.type으로 PUT한다.
+   * 서명하면 HEIC처럼 file.type이 비는 파일이 403이 되므로 null을 돌려 서명하지 않는다.
+   * 그 밖에는 요청 값이 허용 형식이면 그 값, 비었거나 허용 밖이면 확장자의 표준값이다.
+   */
+  static String resolveContentType(FileInfo file) {
+    if (file.size() == null && file.contentType() == null) {
+      return null;
+    }
+    if (file.contentType() != null) {
+      String normalized = file.contentType().trim().toLowerCase(Locale.ROOT);
       if (CONTENT_TYPES.containsValue(normalized)) {
         return normalized;
       }
     }
-    return CONTENT_TYPES.get(extension);
+    return CONTENT_TYPES.get(extensionOf(file.fileName()));
   }
 }

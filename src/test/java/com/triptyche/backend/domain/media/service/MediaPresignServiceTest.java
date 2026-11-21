@@ -330,7 +330,9 @@ class MediaPresignServiceTest {
             stubSign();
 
             PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY,
-                    new PresignedUrlCreateRequest(List.of(file("A.JPG"), file("noext")), false));
+                    new PresignedUrlCreateRequest(List.of(
+                            new FileInfo("A.JPG", null, 10L, null),
+                            new FileInfo("noext", null, 10L, null)), false));
 
             assertThat(response.presignedUrls()).extracting(PresignedUrl::contentType)
                     .containsExactly("image/jpeg", "image/jpeg");
@@ -376,15 +378,33 @@ class MediaPresignServiceTest {
         }
 
         @Test
-        @DisplayName("구 앱(fileName만) → 길이는 서명하지 않고 contentType은 확장자 표준값")
-        void legacyRequest_noLengthSigned() {
+        @DisplayName("구 앱(fileName만) → contentType·길이 모두 서명하지 않는다(구 앱은 file.type으로 PUT한다)")
+        void legacyRequest_signsNothing() {
             given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
             stubSaveAssigningIds(1L);
             stubSign();
 
-            mediaPresignService.issuePutUrls(user, TRIP_KEY, single(file("a.jpeg")));
+            PresignedUrlResponse response = mediaPresignService.issuePutUrls(user, TRIP_KEY, single(file("a.heic")));
 
-            verify(presignedURLService).generatePresignedPutUrl(any(), eq(TTL), eq("image/jpeg"), eq(null));
+            verify(presignedURLService).generatePresignedPutUrl(any(), eq(TTL), eq(null), eq(null));
+            ArgumentCaptor<MediaFile> captor = ArgumentCaptor.forClass(MediaFile.class);
+            verify(mediaFileRepository).save(captor.capture());
+            assertThat(captor.getValue().getContentType()).isNull();
+            assertThat(captor.getValue().getOriginalSize()).isNull();
+            assertThat(response.presignedUrls().get(0).contentType()).isNull();
+            assertThat(response.presignedUrls().get(0).tempKey()).endsWith(".heic");
+        }
+
+        @Test
+        @DisplayName("size만 있고 contentType이 없으면(새 웹의 HEIC) 확장자 표준값을 서명한다")
+        void sizeOnly_signsExtensionContentType() {
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+            stubSaveAssigningIds(1L);
+            stubSign();
+
+            mediaPresignService.issuePutUrls(user, TRIP_KEY, single(new FileInfo("a.heic", null, 10L, null)));
+
+            verify(presignedURLService).generatePresignedPutUrl(any(), eq(TTL), eq("image/heic"), eq(10L));
         }
     }
 

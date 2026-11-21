@@ -17,6 +17,7 @@ public record PresignedUrlCreateRequest(
 
   /**
    * @param contentType 선택. 예: image/jpeg. 허용 형식이 아니거나 비어 있으면 확장자로 정한다.
+   *                    size도 contentType도 없는 요청(구 앱)은 contentType을 서명하지 않는다.
    * @param size        선택. 바이트. 있으면 서명에 묶는다.
    * @param recordDate  선택. EXIF DateTimeOriginal(yyyy-MM-dd HH:mm:ss 또는 yyyy-MM-dd'T'HH:mm:ss).
    *                    size와 함께 있을 때만 중복 검사에 쓴다. 파싱에 실패하면 값 없음으로 본다.

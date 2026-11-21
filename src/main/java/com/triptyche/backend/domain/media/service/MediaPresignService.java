@@ -90,7 +90,7 @@ public class MediaPresignService {
                     .mediaKey(finalKey)
                     .tempKey(tempKey)
                     .finalKey(finalKey)
-                    .contentType(MediaUploadPolicy.resolveContentType(extension, file.contentType()))
+                    .contentType(MediaUploadPolicy.resolveContentType(file))
                     .originalSize(file.size())
                     .build();
             MediaFile saved = mediaFileRepository.save(mf);
