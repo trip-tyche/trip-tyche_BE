@@ -8,6 +8,7 @@ import com.triptyche.backend.global.oauth.OAuth2LoginSuccessHandler;
 import com.triptyche.backend.global.oauth.service.OAuth2Service;
 import com.triptyche.backend.global.util.JWTAuthenticationFilter;
 import com.triptyche.backend.global.util.JwtTokenProvider;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
@@ -38,8 +39,8 @@ public class SecurityConfig {
 
   @Bean
   @Order(2)
-  public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtTokenProvider jwtTokenProvider)
-          throws Exception {
+  public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtTokenProvider jwtTokenProvider,
+                                                 MeterRegistry meterRegistry) throws Exception {
     http
             .csrf(csrf -> csrf.disable())
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
@@ -97,7 +98,7 @@ public class SecurityConfig {
                             .authenticationEntryPoint(customAuthenticationEntryPoint)
                             .accessDeniedHandler(customAccessDeniedHandler))
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .addFilterBefore(new JWTAuthenticationFilter(jwtTokenProvider), UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(new JWTAuthenticationFilter(jwtTokenProvider, meterRegistry), UsernamePasswordAuthenticationFilter.class);
 
     return http.build();
   }

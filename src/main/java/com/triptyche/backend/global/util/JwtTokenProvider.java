@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.stereotype.Component;
@@ -68,6 +69,13 @@ public class JwtTokenProvider {
       log.warn("JWT 파싱 오류 발생: {}", e.getMessage());
       throw new CustomException(ResultCode.JWT_PARSING_ERROR);
     }
+  }
+
+  // HTTP 필터와 STOMP CONNECT 인터셉터가 같은 방식으로 인증 객체를 만들도록 검증과 생성을 한 곳에 둔다.
+  // 토큰이 유효하지 않으면 CustomException이 발생한다.
+  public UsernamePasswordAuthenticationToken getAuthentication(String token) {
+    validateToken(token);
+    return new UsernamePasswordAuthenticationToken(getUserEmailFromToken(token), null, getAuthorities(token));
   }
 
   public String getUserEmailFromToken(String token) {

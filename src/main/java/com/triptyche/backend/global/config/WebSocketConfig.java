@@ -1,6 +1,7 @@
 package com.triptyche.backend.global.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.triptyche.backend.global.websocket.StompConnectAuthInterceptor;
 import com.triptyche.backend.global.websocket.StompTopicAuthInterceptor;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,7 @@ import org.springframework.web.socket.config.annotation.WebSocketTransportRegist
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
   private final ObjectMapper objectMapper;
+  private final StompConnectAuthInterceptor stompConnectAuthInterceptor;
   private final StompTopicAuthInterceptor stompTopicAuthInterceptor;
   private final CorsProperties corsProperties;
 
@@ -60,7 +62,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
   @Override
   public void configureClientInboundChannel(ChannelRegistration registration) {
-    registration.interceptors(stompTopicAuthInterceptor);
+    // CONNECT에서 principal을 먼저 정해야 뒤의 SUBSCRIBE 가드가 그 principal로 검사한다.
+    registration.interceptors(stompConnectAuthInterceptor, stompTopicAuthInterceptor);
   }
 
   @Override

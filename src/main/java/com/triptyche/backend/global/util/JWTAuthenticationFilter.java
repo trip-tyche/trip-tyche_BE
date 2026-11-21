@@ -3,25 +3,36 @@ package com.triptyche.backend.global.util;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.triptyche.backend.global.common.RestResponse;
 import com.triptyche.backend.global.exception.CustomException;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UrlPathHelper;
 
-@RequiredArgsConstructor
 @Slf4j
 public class JWTAuthenticationFilter extends OncePerRequestFilter {
 
+  private static final String WS_PATH = "/ws";
+
   private final JwtTokenProvider jwtTokenProvider;
+  private final Counter queryTokenCounter;
+
+  public JWTAuthenticationFilter(JwtTokenProvider jwtTokenProvider, MeterRegistry meterRegistry) {
+    this.jwtTokenProvider = jwtTokenProvider;
+    this.queryTokenCounter = Counter.builder("ws.handshake.query_token")
+            .description("WebSocket 핸드셰이크에서 쿼리 파라미터(?token=)로 인증한 횟수")
+            .register(meterRegistry);
+  }
 
   @Override
   protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -29,8 +40,7 @@ public class JWTAuthenticationFilter extends OncePerRequestFilter {
     log.debug("JWTAuthenticationFilter 실행: URI = {}", request.getRequestURI());
 
     try {
-      // Authorization 헤더 → 쿠키 → 쿼리 파라미터 순으로 토큰 추출
-      // 쿼리 파라미터(?token=)는 WebSocket Handshake 시 헤더 전달이 불가한 경우를 위해 지원
+      // Authorization 헤더 → 쿠키 → 쿼리 파라미터(/ws 한정) 순으로 토큰 추출
       String token = getTokenFromHeader(request);
       if (!StringUtils.hasText(token)) {
         token = getTokenFromCookies(request);
@@ -40,11 +50,7 @@ public class JWTAuthenticationFilter extends OncePerRequestFilter {
       }
       if (StringUtils.hasText(token)) {
         // 토큰 검증 시 만료되거나 유효하지 않으면 CustomException이 발생합니다.
-        jwtTokenProvider.validateToken(token);
-        String userEmail = jwtTokenProvider.getUserEmailFromToken(token);
-        UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
-                userEmail, null, jwtTokenProvider.getAuthorities(token)
-        );
+        UsernamePasswordAuthenticationToken authentication = jwtTokenProvider.getAuthentication(token);
         authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
         SecurityContextHolder.getContext().setAuthentication(authentication);
       }
@@ -80,7 +86,24 @@ public class JWTAuthenticationFilter extends OncePerRequestFilter {
     return null;
   }
 
+  // Deprecated: 쿼리 토큰은 URL(접근 로그·프록시 로그)에 남는 구 앱 호환용이라 /ws에서만 받는다.
+  // 새 앱은 STOMP CONNECT 헤더(StompConnectAuthInterceptor)로 인증한다.
+  // 제거 조건: ws.handshake.query_token 카운터가 0에 가깝고,
+  // app.min-supported-version이 CONNECT 헤더를 쓰는 앱 버전 이상이 된 뒤.
   private String getTokenFromQueryParam(HttpServletRequest request) {
-    return request.getParameter("token");
+    if (!isWebSocketPath(request)) {
+      return null;
+    }
+    String token = request.getParameter("token");
+    if (StringUtils.hasText(token)) {
+      queryTokenCounter.increment();
+    }
+    return token;
+  }
+
+  // 컨텍스트 경로를 뺀 요청 경로 기준이다. 이 앱은 컨텍스트 경로를 따로 두지 않아 요청 경로와 같다.
+  private boolean isWebSocketPath(HttpServletRequest request) {
+    String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
+    return path.equals(WS_PATH) || path.startsWith(WS_PATH + "/");
   }
 }
