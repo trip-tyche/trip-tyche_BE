@@ -1,9 +1,11 @@
 package com.triptyche.backend.domain.user.controller;
 
 import com.triptyche.backend.domain.user.dto.UpdateNickNameRequest;
+import com.triptyche.backend.domain.user.dto.UserStatsResponse;
 import com.triptyche.backend.domain.user.dto.UserSummaryResponse;
 import com.triptyche.backend.domain.user.model.User;
 import com.triptyche.backend.domain.user.service.UserService;
+import com.triptyche.backend.domain.user.service.UserStatsService;
 import com.triptyche.backend.global.auth.CurrentUser;
 import com.triptyche.backend.global.common.RestResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -25,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class UserController {
 
   private final UserService userService;
+  private final UserStatsService userStatsService;
 
   @Operation(summary = "사용자 요약 정보 조회", description = "<a href='https://www.notion"
           + ".so/maristadev/1ca66958e5b380478db5da52e40aa8d8?pvs=4' target='_blank'>API 명세서</a>")
@@ -33,6 +36,13 @@ public class UserController {
   public RestResponse<UserSummaryResponse> getUserSummary(@CurrentUser User user) {
     UserSummaryResponse summary = userService.getUserSummary(user);
     return RestResponse.success(summary);
+  }
+
+  @Operation(summary = "사용자 통계 조회", description = "마이 페이지 통계 — 접근 가능한 여행 전체의 사진·국가·날짜별 집계")
+  @GetMapping("/users/me/stats")
+  @PreAuthorize("isAuthenticated()")
+  public RestResponse<UserStatsResponse> getUserStats(@CurrentUser User user) {
+    return RestResponse.success(userStatsService.getUserStats(user));
   }
 
 

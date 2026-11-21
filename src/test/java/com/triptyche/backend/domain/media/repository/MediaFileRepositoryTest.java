@@ -3,6 +3,7 @@ package com.triptyche.backend.domain.media.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 
+import com.triptyche.backend.domain.media.dto.MediaStatRow;
 import com.triptyche.backend.domain.media.dto.TripCoverRow;
 import com.triptyche.backend.domain.media.dto.TripPhotoCountRow;
 import com.triptyche.backend.domain.media.model.MediaFile;
@@ -381,6 +382,59 @@ class MediaFileRepositoryTest {
             assertThat(countsOf(tripIds)).containsOnly(
                     Map.entry(trip.getTripId(), 2L),
                     Map.entry(otherTrip.getTripId(), 1L));
+        }
+    }
+
+    @Nested
+    @DisplayName("findStatRowsByTripIds()")
+    class FindStatRowsByTripIds {
+
+        private MediaFile persistRow(Trip t, String mediaKey, String mediaLink, LocalDateTime recordDate,
+                Double latitude, Double longitude) {
+            return tem.persist(MediaFile.builder()
+                    .trip(t)
+                    .mediaKey(mediaKey)
+                    .mediaType("image/jpeg")
+                    .mediaLink(mediaLink)
+                    .recordDate(recordDate)
+                    .latitude(latitude)
+                    .longitude(longitude)
+                    .build());
+        }
+
+        @Test
+        @DisplayName("요청한 여행들의 전체 행(처리 중·날짜/좌표 없음 포함)을 쿼리 1회로 media_file_id 순으로 돌려준다")
+        void returnsAllRowsOfRequestedTripsInIdOrder() {
+            Trip excludedTrip = tem.persist(Trip.builder()
+                    .user(owner)
+                    .tripTitle("여행C")
+                    .country("KR")
+                    .startDate(LocalDate.of(2025, 3, 1))
+                    .endDate(LocalDate.of(2025, 3, 2))
+                    .hashtags("여행")
+                    .status(TripStatus.CONFIRMED)
+                    .build());
+            LocalDateTime at = LocalDateTime.of(2025, 1, 5, 12, 0);
+            MediaFile a1 = persistRow(trip, "a-1", "link-a1", at, 37.5, 127.0);
+            MediaFile b1 = persistRow(otherTrip, "b-1", "link-b1", at.plusDays(30), 0.0, 0.0);
+            MediaFile a2 = persistRow(trip, "a-2", null, null, null, null);
+            persistRow(excludedTrip, "c-1", "link-c1", at, 1.0, 1.0);
+            tem.flush();
+            tem.clear();
+
+            Statistics stats = getStatistics();
+            stats.clear();
+
+            List<MediaStatRow> rows = mediaFileRepository.findStatRowsByTripIds(
+                    List.of(trip.getTripId(), otherTrip.getTripId()));
+
+            assertThat(stats.getPrepareStatementCount()).isEqualTo(1);
+            assertThat(rows).containsExactly(
+                    new MediaStatRow(trip.getTripId(), at, 37.5, 127.0),
+                    new MediaStatRow(otherTrip.getTripId(), at.plusDays(30), 0.0, 0.0),
+                    new MediaStatRow(trip.getTripId(), null, null, null));
+            assertThat(a1.getMediaFileId()).isLessThan(b1.getMediaFileId());
+            assertThat(b1.getMediaFileId()).isLessThan(a2.getMediaFileId());
         }
     }
 }

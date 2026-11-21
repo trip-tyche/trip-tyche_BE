@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import com.triptyche.backend.domain.media.dto.MediaStatRow;
 import com.triptyche.backend.domain.media.dto.TripCoverInfo;
 import com.triptyche.backend.domain.media.dto.TripCoverRow;
 import com.triptyche.backend.domain.media.dto.TripPhotoCountRow;
@@ -382,6 +383,35 @@ class MediaQueryServiceTest {
             assertThat(mediaQueryService.findCoverInfosByTripIds(List.of())).isEmpty();
             verify(mediaFileRepository, never()).findCoversByTripIds(any(), any());
             verify(mediaFileRepository, never()).countByTripIds(any());
+        }
+    }
+
+    @Nested
+    @DisplayName("findStatRowsByTripIds()")
+    class FindStatRowsByTripIds {
+
+        @Test
+        @DisplayName("여행별로 묶고 여행 안의 행 순서는 쿼리 결과 순서를 유지한다")
+        void groupsByTripPreservingOrder() {
+            LocalDateTime at = LocalDateTime.of(2025, 1, 5, 12, 0);
+            MediaStatRow a1 = new MediaStatRow(1L, at, 37.5, 127.0);
+            MediaStatRow b1 = new MediaStatRow(2L, at, 0.0, 0.0);
+            MediaStatRow a2 = new MediaStatRow(1L, null, null, null);
+            List<Long> tripIds = List.of(1L, 2L, 3L);
+            given(mediaFileRepository.findStatRowsByTripIds(tripIds)).willReturn(List.of(a1, b1, a2));
+
+            Map<Long, List<MediaStatRow>> result = mediaQueryService.findStatRowsByTripIds(tripIds);
+
+            assertThat(result).containsOnly(
+                    Map.entry(1L, List.of(a1, a2)),
+                    Map.entry(2L, List.of(b1)));
+        }
+
+        @Test
+        @DisplayName("빈 목록이면 쿼리를 실행하지 않는다")
+        void emptyIds() {
+            assertThat(mediaQueryService.findStatRowsByTripIds(List.of())).isEmpty();
+            verify(mediaFileRepository, never()).findStatRowsByTripIds(any());
         }
     }
 }

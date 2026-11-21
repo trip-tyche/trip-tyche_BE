@@ -6,6 +6,7 @@ import com.triptyche.backend.domain.media.dto.CachedMediaEntry;
 import com.triptyche.backend.domain.media.dto.MediaFileDetailResponse;
 import com.triptyche.backend.domain.media.dto.MediaFileSummary;
 import com.triptyche.backend.domain.media.dto.MediaFileResponse;
+import com.triptyche.backend.domain.media.dto.MediaStatRow;
 import com.triptyche.backend.domain.media.dto.TripCoverInfo;
 import com.triptyche.backend.domain.media.dto.TripCoverRow;
 import com.triptyche.backend.domain.media.dto.TripMediaListResponse;
@@ -88,6 +89,19 @@ public class MediaQueryService {
                     TripPhotoCountRow::getTripId,
                     row -> toCoverInfo(covers.get(row.getTripId()), row.getPhotoCount())
             ));
+  }
+
+  /**
+   * 사용자 통계용 여행별 미디어 행. 여행 수와 관계없이 쿼리 1회로 끝난다.
+   * 여행 안의 행 순서는 media_file_id 순이며, 사진이 없는 여행은 결과 Map에 키가 없다.
+   */
+  @Transactional(readOnly = true)
+  public Map<Long, List<MediaStatRow>> findStatRowsByTripIds(Collection<Long> tripIds) {
+    if (tripIds == null || tripIds.isEmpty()) {
+      return Map.of();
+    }
+    return mediaFileRepository.findStatRowsByTripIds(tripIds).stream()
+            .collect(Collectors.groupingBy(MediaStatRow::tripId));
   }
 
   private TripCoverInfo toCoverInfo(TripCoverRow cover, long photoCount) {

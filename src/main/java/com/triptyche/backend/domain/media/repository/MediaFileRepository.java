@@ -2,6 +2,7 @@ package com.triptyche.backend.domain.media.repository;
 
 import com.triptyche.backend.domain.media.dto.MediaFileSummary;
 import com.triptyche.backend.domain.media.dto.MediaFileDetailResponse;
+import com.triptyche.backend.domain.media.dto.MediaStatRow;
 import com.triptyche.backend.domain.media.dto.TripCoverRow;
 import com.triptyche.backend.domain.media.dto.TripPhotoCountRow;
 import com.triptyche.backend.domain.media.model.MediaFile;
@@ -107,6 +108,23 @@ public interface MediaFileRepository extends JpaRepository<MediaFile, Long> {
           GROUP BY m.trip.tripId
           """)
   List<TripPhotoCountRow> countByTripIds(@Param("tripIds") Collection<Long> tripIds);
+
+  /**
+   * 사용자 통계 집계용. 여행별 media_file 전체 행(처리 중 사진 포함)의 날짜·좌표만 읽는다.
+   * media_file_id 순으로 정렬해 여행별 사진 목록 조회와 같은 순서를 유지한다.
+   */
+  @Query("""
+          SELECT new com.triptyche.backend.domain.media.dto.MediaStatRow(
+              m.trip.tripId,
+              m.recordDate,
+              m.latitude,
+              m.longitude
+          )
+          FROM MediaFile m
+          WHERE m.trip.tripId IN :tripIds
+          ORDER BY m.mediaFileId ASC
+          """)
+  List<MediaStatRow> findStatRowsByTripIds(@Param("tripIds") Collection<Long> tripIds);
 
   @Query("""
           SELECT m FROM MediaFile m

@@ -1,0 +1,392 @@
+{
+ "mixed": {
+  "tripsCount": 5,
+  "totalPhotos": 10,
+  "locatedPhotos": 7,
+  "unlocatedPhotos": 3,
+  "countriesCount": 2,
+  "mostPhotographedDay": {
+   "date": "2024-03-02",
+   "count": 3,
+   "label": "일본"
+  },
+  "byTrip": [
+   {
+    "tripKey": "K1",
+    "tripTitle": "도쿄 여행",
+    "startDate": "2024-03-01",
+    "endDate": "2024-03-05",
+    "photoCount": 5
+   },
+   {
+    "tripKey": "K2",
+    "tripTitle": "제주 여행",
+    "startDate": "2024-05-01",
+    "endDate": "2024-05-03",
+    "photoCount": 3
+   },
+   {
+    "tripKey": "K3",
+    "tripTitle": "서울 여행",
+    "startDate": "2024-03-02",
+    "endDate": "2024-03-02",
+    "photoCount": 1
+   },
+   {
+    "tripKey": "K4",
+    "tripTitle": "가이드 여행",
+    "startDate": "2024-07-01",
+    "endDate": "2024-07-01",
+    "photoCount": 1
+   },
+   {
+    "tripKey": "K5",
+    "tripTitle": "오사카",
+    "startDate": "2024-08-01",
+    "endDate": "2024-08-02",
+    "photoCount": 0
+   }
+  ],
+  "byCountry": [
+   {
+    "country": "🇯🇵/일본/JAPAN",
+    "emoji": "🇯🇵",
+    "name": "일본",
+    "visits": 2,
+    "photoCount": 5
+   },
+   {
+    "country": "🇰🇷/대한민국/SOUTH KOREA",
+    "emoji": "🇰🇷",
+    "name": "대한민국",
+    "visits": 2,
+    "photoCount": 4
+   }
+  ]
+ },
+ "noTrips": {
+  "tripsCount": 0,
+  "totalPhotos": 0,
+  "locatedPhotos": 0,
+  "unlocatedPhotos": 0,
+  "countriesCount": 0,
+  "mostPhotographedDay": null,
+  "byTrip": [],
+  "byCountry": []
+ },
+ "noPhotos": {
+  "tripsCount": 1,
+  "totalPhotos": 0,
+  "locatedPhotos": 0,
+  "unlocatedPhotos": 0,
+  "countriesCount": 1,
+  "mostPhotographedDay": null,
+  "byTrip": [
+   {
+    "tripKey": "K1",
+    "tripTitle": "빈 여행",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-02",
+    "photoCount": 0
+   }
+  ],
+  "byCountry": [
+   {
+    "country": "🇫🇷/프랑스/FRANCE",
+    "emoji": "🇫🇷",
+    "name": "프랑스",
+    "visits": 1,
+    "photoCount": 0
+   }
+  ]
+ },
+ "onlyUndated": {
+  "tripsCount": 1,
+  "totalPhotos": 3,
+  "locatedPhotos": 3,
+  "unlocatedPhotos": 0,
+  "countriesCount": 1,
+  "mostPhotographedDay": null,
+  "byTrip": [
+   {
+    "tripKey": "K1",
+    "tripTitle": "날짜 없음",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-02",
+    "photoCount": 3
+   }
+  ],
+  "byCountry": [
+   {
+    "country": "🇫🇷/프랑스/FRANCE",
+    "emoji": "🇫🇷",
+    "name": "프랑스",
+    "visits": 1,
+    "photoCount": 3
+   }
+  ]
+ },
+ "locations": {
+  "tripsCount": 1,
+  "totalPhotos": 6,
+  "locatedPhotos": 2,
+  "unlocatedPhotos": 4,
+  "countriesCount": 1,
+  "mostPhotographedDay": {
+   "date": "2024-01-01",
+   "count": 6,
+   "label": "프랑스"
+  },
+  "byTrip": [
+   {
+    "tripKey": "K1",
+    "tripTitle": "위치",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-02",
+    "photoCount": 6
+   }
+  ],
+  "byCountry": [
+   {
+    "country": "🇫🇷/프랑스/FRANCE",
+    "emoji": "🇫🇷",
+    "name": "프랑스",
+    "visits": 1,
+    "photoCount": 6
+   }
+  ]
+ },
+ "placeholders": {
+  "tripsCount": 4,
+  "totalPhotos": 2,
+  "locatedPhotos": 2,
+  "unlocatedPhotos": 0,
+  "countriesCount": 0,
+  "mostPhotographedDay": {
+   "date": "2024-01-01",
+   "count": 1,
+   "label": "트립티케"
+  },
+  "byTrip": [
+   {
+    "tripKey": "K1",
+    "tripTitle": "가이드",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-01",
+    "photoCount": 1
+   },
+   {
+    "tripKey": "K3",
+    "tripTitle": "국가 없음",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-01",
+    "photoCount": 1
+   },
+   {
+    "tripKey": "K2",
+    "tripTitle": "영문 플레이스홀더",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-01",
+    "photoCount": 0
+   },
+   {
+    "tripKey": "K4",
+    "tripTitle": "국가 null",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-01",
+    "photoCount": 0
+   }
+  ],
+  "byCountry": []
+ },
+ "countryFormats": {
+  "tripsCount": 3,
+  "totalPhotos": 2,
+  "locatedPhotos": 2,
+  "unlocatedPhotos": 0,
+  "countriesCount": 3,
+  "mostPhotographedDay": {
+   "date": "2024-01-01",
+   "count": 1,
+   "label": "JAPAN"
+  },
+  "byTrip": [
+   {
+    "tripKey": "K1",
+    "tripTitle": "구형 값",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-01",
+    "photoCount": 1
+   },
+   {
+    "tripKey": "K2",
+    "tripTitle": "이름 칸 빈 값",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-01",
+    "photoCount": 1
+   },
+   {
+    "tripKey": "K3",
+    "tripTitle": "끝 슬래시",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-01",
+    "photoCount": 0
+   }
+  ],
+  "byCountry": [
+   {
+    "country": "JAPAN",
+    "emoji": "",
+    "name": "JAPAN",
+    "visits": 1,
+    "photoCount": 1
+   },
+   {
+    "country": "🇯🇵//JAPAN",
+    "emoji": "🇯🇵",
+    "name": "🇯🇵//JAPAN",
+    "visits": 1,
+    "photoCount": 1
+   },
+   {
+    "country": "🇮🇹/이탈리아/",
+    "emoji": "🇮🇹",
+    "name": "이탈리아",
+    "visits": 1,
+    "photoCount": 0
+   }
+  ]
+ },
+ "ties": {
+  "tripsCount": 4,
+  "totalPhotos": 8,
+  "locatedPhotos": 8,
+  "unlocatedPhotos": 0,
+  "countriesCount": 3,
+  "mostPhotographedDay": {
+   "date": "2024-01-03",
+   "count": 4,
+   "label": "스페인"
+  },
+  "byTrip": [
+   {
+    "tripKey": "C",
+    "tripTitle": "C",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-01",
+    "photoCount": 3
+   },
+   {
+    "tripKey": "A",
+    "tripTitle": "A",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-01",
+    "photoCount": 2
+   },
+   {
+    "tripKey": "B",
+    "tripTitle": "B",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-01",
+    "photoCount": 2
+   },
+   {
+    "tripKey": "D",
+    "tripTitle": "D",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-01",
+    "photoCount": 1
+   }
+  ],
+  "byCountry": [
+   {
+    "country": "🇫🇷/프랑스/FRANCE",
+    "emoji": "🇫🇷",
+    "name": "프랑스",
+    "visits": 2,
+    "photoCount": 3
+   },
+   {
+    "country": "🇪🇸/스페인/SPAIN",
+    "emoji": "🇪🇸",
+    "name": "스페인",
+    "visits": 1,
+    "photoCount": 3
+   },
+   {
+    "country": "🇮🇹/이탈리아/ITALY",
+    "emoji": "🇮🇹",
+    "name": "이탈리아",
+    "visits": 1,
+    "photoCount": 2
+   }
+  ]
+ },
+ "noTripKey": {
+  "tripsCount": 2,
+  "totalPhotos": 1,
+  "locatedPhotos": 1,
+  "unlocatedPhotos": 0,
+  "countriesCount": 1,
+  "mostPhotographedDay": {
+   "date": "2024-01-01",
+   "count": 1,
+   "label": "프랑스"
+  },
+  "byTrip": [
+   {
+    "tripKey": "K2",
+    "tripTitle": "키 있음",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-01",
+    "photoCount": 1
+   }
+  ],
+  "byCountry": [
+   {
+    "country": "🇫🇷/프랑스/FRANCE",
+    "emoji": "🇫🇷",
+    "name": "프랑스",
+    "visits": 2,
+    "photoCount": 1
+   }
+  ]
+ },
+ "dayTie": {
+  "tripsCount": 2,
+  "totalPhotos": 4,
+  "locatedPhotos": 4,
+  "unlocatedPhotos": 0,
+  "countriesCount": 1,
+  "mostPhotographedDay": {
+   "date": "2024-01-05",
+   "count": 2,
+   "label": "제목만"
+  },
+  "byTrip": [
+   {
+    "tripKey": "A",
+    "tripTitle": "제목만",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-09",
+    "photoCount": 2
+   },
+   {
+    "tripKey": "B",
+    "tripTitle": "B",
+    "startDate": "2024-01-01",
+    "endDate": "2024-01-09",
+    "photoCount": 2
+   }
+  ],
+  "byCountry": [
+   {
+    "country": "🇮🇹/이탈리아/ITALY",
+    "emoji": "🇮🇹",
+    "name": "이탈리아",
+    "visits": 1,
+    "photoCount": 2
+   }
+  ]
+ }
+}

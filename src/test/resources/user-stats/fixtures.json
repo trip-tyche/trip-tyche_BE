@@ -1,0 +1,407 @@
+{
+ "mixed": [
+  {
+   "tripKey": "K1",
+   "tripTitle": "도쿄 여행",
+   "country": "🇯🇵/일본/JAPAN",
+   "startDate": "2024-03-01",
+   "endDate": "2024-03-05",
+   "media": [
+    {
+     "recordDate": "2024-03-02T10:00:00",
+     "latitude": 35.6,
+     "longitude": 139.7
+    },
+    {
+     "recordDate": "2024-03-02T11:00:00",
+     "latitude": 0,
+     "longitude": 0
+    },
+    {
+     "recordDate": "2024-03-03T09:00:00",
+     "latitude": 35.6,
+     "longitude": 0
+    },
+    {
+     "recordDate": "1980-01-01T00:00:00",
+     "latitude": 35.6,
+     "longitude": 139.7
+    },
+    {
+     "recordDate": null,
+     "latitude": null,
+     "longitude": null
+    }
+   ]
+  },
+  {
+   "tripKey": "K2",
+   "tripTitle": "제주 여행",
+   "country": "🇰🇷/대한민국/SOUTH KOREA/제주",
+   "startDate": "2024-05-01",
+   "endDate": "2024-05-03",
+   "media": [
+    {
+     "recordDate": "2024-05-01T10:00:00",
+     "latitude": 33.4,
+     "longitude": 126.5
+    },
+    {
+     "recordDate": "2024-05-01T11:00:00",
+     "latitude": 33.4,
+     "longitude": 126.5
+    },
+    {
+     "recordDate": "2024-05-01T12:00:00",
+     "latitude": 33.4,
+     "longitude": 126.5
+    }
+   ]
+  },
+  {
+   "tripKey": "K3",
+   "tripTitle": "서울 여행",
+   "country": "🇰🇷/대한민국/SOUTH KOREA/서울",
+   "startDate": "2024-03-02",
+   "endDate": "2024-03-02",
+   "media": [
+    {
+     "recordDate": "2024-03-02T12:00:00",
+     "latitude": 37.5,
+     "longitude": 127
+    }
+   ]
+  },
+  {
+   "tripKey": "K4",
+   "tripTitle": "가이드 여행",
+   "country": "👋/트립티케/TRIP TYCHE",
+   "startDate": "2024-07-01",
+   "endDate": "2024-07-01",
+   "media": [
+    {
+     "recordDate": "2024-07-01T10:00:00",
+     "latitude": 1,
+     "longitude": 1
+    }
+   ]
+  },
+  {
+   "tripKey": "K5",
+   "tripTitle": "오사카",
+   "country": "🇯🇵/일본/JAPAN",
+   "startDate": "2024-08-01",
+   "endDate": "2024-08-02",
+   "media": []
+  }
+ ],
+ "noTrips": [],
+ "noPhotos": [
+  {
+   "tripKey": "K1",
+   "tripTitle": "빈 여행",
+   "country": "🇫🇷/프랑스/FRANCE",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-02",
+   "media": []
+  }
+ ],
+ "onlyUndated": [
+  {
+   "tripKey": "K1",
+   "tripTitle": "날짜 없음",
+   "country": "🇫🇷/프랑스/FRANCE",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-02",
+   "media": [
+    {
+     "recordDate": "1980-01-01T00:00:00",
+     "latitude": 48.8,
+     "longitude": 2.3
+    },
+    {
+     "recordDate": "1980-01-01T09:30:00",
+     "latitude": 48.8,
+     "longitude": 2.3
+    },
+    {
+     "recordDate": null,
+     "latitude": 48.8,
+     "longitude": 2.3
+    }
+   ]
+  }
+ ],
+ "locations": [
+  {
+   "tripKey": "K1",
+   "tripTitle": "위치",
+   "country": "🇫🇷/프랑스/FRANCE",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-02",
+   "media": [
+    {
+     "recordDate": "2024-01-01T10:00:00",
+     "latitude": 48.8,
+     "longitude": 2.3
+    },
+    {
+     "recordDate": "2024-01-01T10:00:00",
+     "latitude": 0,
+     "longitude": 0
+    },
+    {
+     "recordDate": "2024-01-01T10:00:00",
+     "latitude": 48.8,
+     "longitude": 0
+    },
+    {
+     "recordDate": "2024-01-01T10:00:00",
+     "latitude": 0,
+     "longitude": 2.3
+    },
+    {
+     "recordDate": "2024-01-01T10:00:00",
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "recordDate": "2024-01-01T10:00:00",
+     "latitude": -33.9,
+     "longitude": -151.2
+    }
+   ]
+  }
+ ],
+ "placeholders": [
+  {
+   "tripKey": "K1",
+   "tripTitle": "가이드",
+   "country": "👋/트립티케/TRIP TYCHE",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-01",
+   "media": [
+    {
+     "recordDate": "2024-01-01T10:00:00",
+     "latitude": 1,
+     "longitude": 1
+    }
+   ]
+  },
+  {
+   "tripKey": "K2",
+   "tripTitle": "영문 플레이스홀더",
+   "country": "TRIP TYCHE",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-01",
+   "media": []
+  },
+  {
+   "tripKey": "K3",
+   "tripTitle": "국가 없음",
+   "country": "",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-01",
+   "media": [
+    {
+     "recordDate": "2024-02-01T10:00:00",
+     "latitude": 1,
+     "longitude": 1
+    }
+   ]
+  },
+  {
+   "tripKey": "K4",
+   "tripTitle": "국가 null",
+   "country": null,
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-01",
+   "media": []
+  }
+ ],
+ "countryFormats": [
+  {
+   "tripKey": "K1",
+   "tripTitle": "구형 값",
+   "country": "JAPAN",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-01",
+   "media": [
+    {
+     "recordDate": "2024-01-01T10:00:00",
+     "latitude": 1,
+     "longitude": 1
+    }
+   ]
+  },
+  {
+   "tripKey": "K2",
+   "tripTitle": "이름 칸 빈 값",
+   "country": "🇯🇵//JAPAN",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-01",
+   "media": [
+    {
+     "recordDate": "2024-01-02T10:00:00",
+     "latitude": 1,
+     "longitude": 1
+    }
+   ]
+  },
+  {
+   "tripKey": "K3",
+   "tripTitle": "끝 슬래시",
+   "country": "🇮🇹/이탈리아/",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-01",
+   "media": []
+  }
+ ],
+ "ties": [
+  {
+   "tripKey": "A",
+   "tripTitle": "A",
+   "country": "🇫🇷/프랑스/FRANCE",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-01",
+   "media": [
+    {
+     "recordDate": "2024-01-05T10:00:00",
+     "latitude": 1,
+     "longitude": 1
+    },
+    {
+     "recordDate": "2024-01-04T10:00:00",
+     "latitude": 1,
+     "longitude": 1
+    }
+   ]
+  },
+  {
+   "tripKey": "B",
+   "tripTitle": "B",
+   "country": "🇮🇹/이탈리아/ITALY",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-01",
+   "media": [
+    {
+     "recordDate": "2024-01-01T10:00:00",
+     "latitude": 1,
+     "longitude": 1
+    },
+    {
+     "recordDate": "2024-01-02T10:00:00",
+     "latitude": 1,
+     "longitude": 1
+    }
+   ]
+  },
+  {
+   "tripKey": "C",
+   "tripTitle": "C",
+   "country": "🇪🇸/스페인/SPAIN",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-01",
+   "media": [
+    {
+     "recordDate": "2024-01-03T10:00:00",
+     "latitude": 1,
+     "longitude": 1
+    },
+    {
+     "recordDate": "2024-01-03T11:00:00",
+     "latitude": 1,
+     "longitude": 1
+    },
+    {
+     "recordDate": "2024-01-03T12:00:00",
+     "latitude": 1,
+     "longitude": 1
+    }
+   ]
+  },
+  {
+   "tripKey": "D",
+   "tripTitle": "D",
+   "country": "🇫🇷/프랑스/FRANCE",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-01",
+   "media": [
+    {
+     "recordDate": "2024-01-03T13:00:00",
+     "latitude": 1,
+     "longitude": 1
+    }
+   ]
+  }
+ ],
+ "noTripKey": [
+  {
+   "tripTitle": "키 없음",
+   "country": "🇫🇷/프랑스/FRANCE",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-01",
+   "media": [
+    {
+     "recordDate": "2024-01-01T10:00:00",
+     "latitude": 1,
+     "longitude": 1
+    }
+   ]
+  },
+  {
+   "tripKey": "K2",
+   "tripTitle": "키 있음",
+   "country": "🇫🇷/프랑스/FRANCE",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-01",
+   "media": [
+    {
+     "recordDate": "2024-01-01T10:00:00",
+     "latitude": 1,
+     "longitude": 1
+    }
+   ]
+  }
+ ],
+ "dayTie": [
+  {
+   "tripKey": "A",
+   "tripTitle": "제목만",
+   "country": "",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-09",
+   "media": [
+    {
+     "recordDate": "2024-01-05T10:00:00",
+     "latitude": 1,
+     "longitude": 1
+    },
+    {
+     "recordDate": "2024-01-04T10:00:00",
+     "latitude": 1,
+     "longitude": 1
+    }
+   ]
+  },
+  {
+   "tripKey": "B",
+   "tripTitle": "B",
+   "country": "🇮🇹/이탈리아/ITALY",
+   "startDate": "2024-01-01",
+   "endDate": "2024-01-09",
+   "media": [
+    {
+     "recordDate": "2024-01-04T23:59:59",
+     "latitude": 1,
+     "longitude": 1
+    },
+    {
+     "recordDate": "2024-01-05T00:00:00",
+     "latitude": 1,
+     "longitude": 1
+    }
+   ]
+  }
+ ]
+}
