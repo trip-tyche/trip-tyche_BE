@@ -4,7 +4,6 @@ import com.triptyche.backend.global.redis.MediaProcessedStreamConsumer;
 import com.triptyche.backend.global.redis.StreamPollErrorHandler;
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.SocketOptions;
-import java.net.InetAddress;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -41,6 +40,9 @@ public class RedisConfig {
 
   @Value("${spring.data.redis.password:}")
   private String password;
+
+  @Value("${triptyche.media.processed-stream.consumer-name:api}")
+  private String mediaProcessedConsumerName;
 
   @Bean
   public RedisConnectionFactory redisConnectionFactory() {
@@ -145,16 +147,10 @@ public class RedisConfig {
       }
     }
 
-    String consumerName;
-    try {
-      consumerName = InetAddress.getLocalHost().getHostName();
-    } catch (Exception e) {
-      consumerName = "be-1";
-    }
-
+    // 컨슈머 이름은 배포마다 바뀌면 안 된다. 바뀌면 이전 이름이 가진 pending을 아무도 재시도하지 않는다.
     container.receive(
-        Consumer.from("media-processed-workers", consumerName),
-        StreamOffset.create("media-processed-stream", ReadOffset.lastConsumed()),
+        Consumer.from(MediaProcessedStreamConsumer.GROUP, mediaProcessedConsumerName),
+        StreamOffset.create(MediaProcessedStreamConsumer.STREAM_KEY, ReadOffset.lastConsumed()),
         consumer
     );
 
