@@ -169,6 +169,15 @@ class MediaProcessedStreamConsumerTest {
   class InvalidPayload {
 
     @Test
+    @DisplayName("스트림 생성용 init 항목은 DLQ 없이 조용히 ACK한다")
+    void handle_givenInitMarker_acksWithoutDlq() {
+      assertThat(consumer.handle(record(Map.of("init", "true")))).isEqualTo(Outcome.DONE);
+
+      verifyAcked();
+      verifyNoDlq();
+    }
+
+    @Test
     @DisplayName("mediaFileId가 없는 메시지는 서비스를 호출하지 않고 DLQ로 옮긴 뒤 ACK한다")
     void onMessage_givenMissingMediaFileId_movesToDlqAndAcks() {
       consumer.onMessage(record(Map.of(

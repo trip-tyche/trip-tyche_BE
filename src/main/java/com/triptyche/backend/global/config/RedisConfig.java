@@ -132,18 +132,37 @@ public class RedisConfig {
 
     try {
       redisTemplate().opsForStream().createGroup(MediaProcessedStreamConsumer.STREAM_KEY, MediaProcessedStreamConsumer.GROUP);
-    } catch (Exception busyGroup) {
-      // BUSYGROUP: 이미 존재 — 무시
-      // NOGROUP / stream 없음 에러면 XADD로 stream을 먼저 생성 후 재시도
-      try {
-        redisTemplate().opsForStream().add(
-            MapRecord.create(MediaProcessedStreamConsumer.STREAM_KEY, Map.of("init", "true")));
-        redisTemplate().opsForStream().createGroup(MediaProcessedStreamConsumer.STREAM_KEY, MediaProcessedStreamConsumer.GROUP);
-      } catch (Exception e) {
-        // 재시도 실패 시에도 컨테이너는 기동 — 스트림이 추후 생성되면 자동 구독
+    } catch (Exception createFailed) {
+      // BUSYGROUP(그룹이 이미 있음)이 평소 기동이다. 그때는 아무것도 하지 않는다.
+      // 그 밖의 실패는 스트림이 아직 없는 경우라, XADD로 먼저 만든 뒤 다시 시도한다.
+      // 이 init 항목은 컨슈머가 조용히 ACK한다.
+      if (!isBusyGroup(createFailed)) {
+        try {
+          redisTemplate().opsForStream().add(
+              MapRecord.create(MediaProcessedStreamConsumer.STREAM_KEY, Map.of(MediaProcessedStreamConsumer.INIT_FIELD, "true")));
+          redisTemplate().opsForStream().createGroup(MediaProcessedStreamConsumer.STREAM_KEY, MediaProcessedStreamConsumer.GROUP);
+        } catch (Exception e) {
+          // 재시도 실패 시에도 컨테이너는 기동 — 스트림이 추후 생성되면 자동 구독
+        }
       }
     }
 
+    return startListening(container, consumer);
+  }
+
+  private static boolean isBusyGroup(Throwable e) {
+    for (Throwable t = e; t != null; t = t.getCause()) {
+      if (t.getMessage() != null && t.getMessage().contains("BUSYGROUP")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private StreamMessageListenerContainer<String, MapRecord<String, String, String>> startListening(
+      StreamMessageListenerContainer<String, MapRecord<String, String, String>> container,
+      MediaProcessedStreamConsumer consumer
+  ) {
     // receive()는 오류가 나면 구독을 영구히 취소한다(cancelOnError 기본값 true).
     // 그러면 Redis 재시작·네트워크 순단 한 번에 앱을 재시작할 때까지 결과를 아무도 읽지 않는다.
     // 한 번도 전달되지 않은 메시지는 pending에도 없어 재시도 스케줄러로도 살릴 수 없으므로, 구독을 유지한다.

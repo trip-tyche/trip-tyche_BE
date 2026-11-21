@@ -40,6 +40,8 @@ public class MediaProcessedStreamConsumer implements StreamListener<String, MapR
    * API 인스턴스가 하나라 고정값으로 충분하다. 인스턴스를 늘리면 인스턴스마다 다른 고정 이름이 필요하다.
    */
   public static final String CONSUMER_NAME = "api";
+  /** 스트림이 없을 때 그룹을 만들려고 RedisConfig가 넣는 자리표시 항목의 필드. 결과 메시지가 아니다. */
+  public static final String INIT_FIELD = "init";
 
   /** 메시지 하나를 다룬 결과. 재시도 스케줄러가 배치를 계속할지 판단하는 데 쓴다. */
   enum Outcome {
@@ -62,6 +64,10 @@ public class MediaProcessedStreamConsumer implements StreamListener<String, MapR
   /** 리스너와 재시도 스케줄러가 함께 쓰는 처리 경로. */
   Outcome handle(MapRecord<String, String, String> message) {
     Map<String, String> fields = message.getValue();
+    if (fields.containsKey(INIT_FIELD) && !fields.containsKey("mediaFileId")) {
+      acknowledge(message);
+      return Outcome.DONE;
+    }
     boolean failed = "FAILED".equals(fields.get("status"));
 
     Long mediaFileId;
