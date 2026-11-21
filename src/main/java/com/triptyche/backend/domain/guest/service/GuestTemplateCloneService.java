@@ -1,6 +1,7 @@
 package com.triptyche.backend.domain.guest.service;
 
 import com.triptyche.backend.domain.media.model.MediaFile;
+import com.triptyche.backend.domain.media.model.ProcessingStatus;
 import com.triptyche.backend.domain.media.repository.MediaFileRepository;
 import com.triptyche.backend.domain.trip.model.PinPoint;
 import com.triptyche.backend.domain.trip.model.Trip;
@@ -77,6 +78,7 @@ public class GuestTemplateCloneService {
                             .recordDate(templateMf.getRecordDate())
                             .latitude(templateMf.getLatitude())
                             .longitude(templateMf.getLongitude())
+                            .processingStatus(ProcessingStatus.LEGACY)
                             .build();
                     guestMediaFiles.add(guestMf);
                 }

@@ -143,16 +143,26 @@ public class MediaQueryService {
     List<MediaFile> rows = mediaFileRepository.findByTripTripIdWithPinPoint(trip.getTripId());
 
     List<UploadStatusResponse.Item> items = rows.stream()
+        .filter(mf -> !isAwaitingRegistration(mf))
         .map(mf -> new UploadStatusResponse.Item(
             mf.getMediaFileId(),
             mf.getTempKey() != null ? s3KeyResolver.buildUrl(mf.getTempKey()) : mf.getMediaLink(),
             mf.getFinalKey() != null ? s3KeyResolver.buildUrl(mf.getFinalKey()) : mf.getMediaLink(),
-            mf.getProcessingStatus().name(),
+            mf.getProcessingStatus() != null ? mf.getProcessingStatus().name() : UploadStatusResponse.LEGACY_STATUS,
             mf.getProcessedAt() != null ? mf.getProcessedAt().toString() : null,
             mf.getProcessingStatus() == ProcessingStatus.FAILED ? mf.getFailureReason() : null
         ))
         .toList();
 
     return new UploadStatusResponse(items);
+  }
+
+  /**
+   * presigned URL만 발급되고 아직 등록(markUploaded)되지 않은 row.
+   * status가 없어 클라이언트가 표현할 수 없으므로 응답에서 제외한다.
+   * status도 tempKey도 없는 row는 v1/시드 데이터이므로 제외하지 않고 LEGACY로 응답한다.
+   */
+  private boolean isAwaitingRegistration(MediaFile mf) {
+    return mf.getProcessingStatus() == null && mf.getTempKey() != null;
   }
 }

@@ -231,6 +231,79 @@ class MediaQueryServiceTest {
             assertThat(item.currentUrl()).isEqualTo("https://s3/bucket/original-link");
             assertThat(item.finalUrl()).isEqualTo("https://s3/bucket/original-link");
         }
+
+        @Test
+        @DisplayName("processingStatus가 null인 row가 섞여도 예외 없이 응답 — tempKey 있으면 제외, 없으면 LEGACY")
+        void nullProcessingStatus_excludedWhenAwaitingRegistration_legacyOtherwise() {
+            MediaFile uploaded = MediaFile.builder()
+                    .mediaFileId(50L)
+                    .trip(trip)
+                    .mediaKey("key50")
+                    .tempKey("temp/42/uuid50.jpg")
+                    .processingStatus(ProcessingStatus.UPLOADED)
+                    .mediaLink("https://s3/bucket/temp/42/uuid50.jpg")
+                    .build();
+
+            // presigned URL만 발급되고 아직 requestProcessing 전 — status/mediaLink 없음
+            MediaFile awaitingRegistration = MediaFile.builder()
+                    .mediaFileId(51L)
+                    .trip(trip)
+                    .mediaKey("processed/42/uuid51.webp")
+                    .tempKey("temp/42/uuid51.jpg")
+                    .finalKey("processed/42/uuid51.webp")
+                    .build();
+
+            // 게스트 데모 복사본 등 v1/시드 row — tempKey 없이 mediaLink만 있음
+            MediaFile seedWithoutStatus = MediaFile.builder()
+                    .mediaFileId(52L)
+                    .trip(trip)
+                    .mediaKey("seed/tokyo/1.webp")
+                    .mediaLink("https://s3/bucket/seed/tokyo/1.webp")
+                    .build();
+
+            MediaFile processed = MediaFile.builder()
+                    .mediaFileId(53L)
+                    .trip(trip)
+                    .mediaKey("key53")
+                    .tempKey("temp/42/uuid53.jpg")
+                    .finalKey("processed/42/uuid53.webp")
+                    .processingStatus(ProcessingStatus.PROCESSED)
+                    .processedAt(LocalDateTime.of(2025, 2, 1, 8, 0))
+                    .mediaLink("https://s3/bucket/processed53")
+                    .build();
+
+            given(tripAccessGuard.validateAccessibleTripByKey(TRIP_KEY, user)).willReturn(trip);
+            given(mediaFileRepository.findByTripTripIdWithPinPoint(TRIP_ID))
+                    .willReturn(List.of(uploaded, awaitingRegistration, seedWithoutStatus, processed));
+            given(s3KeyResolver.buildUrl("temp/42/uuid50.jpg")).willReturn("https://s3/bucket/temp/42/uuid50.jpg");
+            given(s3KeyResolver.buildUrl("temp/42/uuid53.jpg")).willReturn("https://s3/bucket/temp/42/uuid53.jpg");
+            given(s3KeyResolver.buildUrl("processed/42/uuid53.webp")).willReturn("https://s3/bucket/processed/42/uuid53.webp");
+
+            UploadStatusResponse response = mediaQueryService.getUploadStatus(user, TRIP_KEY);
+
+            assertThat(response.items()).containsExactly(
+                    new UploadStatusResponse.Item(
+                            50L,
+                            "https://s3/bucket/temp/42/uuid50.jpg",
+                            "https://s3/bucket/temp/42/uuid50.jpg",
+                            "UPLOADED",
+                            null,
+                            null),
+                    new UploadStatusResponse.Item(
+                            52L,
+                            "https://s3/bucket/seed/tokyo/1.webp",
+                            "https://s3/bucket/seed/tokyo/1.webp",
+                            UploadStatusResponse.LEGACY_STATUS,
+                            null,
+                            null),
+                    new UploadStatusResponse.Item(
+                            53L,
+                            "https://s3/bucket/temp/42/uuid53.jpg",
+                            "https://s3/bucket/processed/42/uuid53.webp",
+                            "PROCESSED",
+                            "2025-02-01T08:00",
+                            null));
+        }
     }
 
     @Nested
