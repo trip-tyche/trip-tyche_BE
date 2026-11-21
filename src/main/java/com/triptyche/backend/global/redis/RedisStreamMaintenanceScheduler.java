@@ -11,8 +11,8 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class RedisStreamMaintenanceScheduler {
 
-  private static final String STREAM_KEY = "image-processing-stream";
-  private static final long MAX_LEN = 1000L;
+  private static final String IMAGE_PROCESSING_STREAM_KEY = "image-processing-stream";
+  private static final long IMAGE_PROCESSING_MAX_LEN = 1000L;
   // 근사 트림이라 정확히 이 수에서 잘리지 않는다. pending 메시지가 재시도 전에 잘려 나가지 않을 만큼 넉넉히 둔다.
   private static final long MEDIA_PROCESSED_MAX_LEN = 10_000L;
 
@@ -21,9 +21,9 @@ public class RedisStreamMaintenanceScheduler {
   @Scheduled(fixedRate = 3_600_000)
   public void trimImageProcessingStream() {
     try {
-      redisTemplate.opsForStream().trim(STREAM_KEY, MAX_LEN, true);
+      redisTemplate.opsForStream().trim(IMAGE_PROCESSING_STREAM_KEY, IMAGE_PROCESSING_MAX_LEN, true);
     } catch (Exception e) {
-      log.warn("Redis Stream XTRIM 실패 - stream: {}", STREAM_KEY, e);
+      log.warn("Redis Stream XTRIM 실패 - stream: {}", IMAGE_PROCESSING_STREAM_KEY, e);
     }
   }
 

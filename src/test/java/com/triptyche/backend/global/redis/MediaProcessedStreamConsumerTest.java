@@ -15,6 +15,7 @@ import static org.mockito.Mockito.verify;
 import com.triptyche.backend.domain.media.service.MediaProcessingService;
 import com.triptyche.backend.global.common.ResultCode;
 import com.triptyche.backend.global.exception.CustomException;
+import com.triptyche.backend.global.redis.MediaProcessedStreamConsumer.Outcome;
 import java.time.LocalDateTime;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -221,7 +222,7 @@ class MediaProcessedStreamConsumerTest {
       doThrow(new RuntimeException("Redis 연결 끊김"))
           .when(streamOperations).add(any(MapRecord.class));
 
-      consumer.onMessage(record(Map.of("mediaFileId", "not-a-number")));
+      assertThat(consumer.handle(record(Map.of("mediaFileId", "not-a-number")))).isEqualTo(Outcome.RETRY_LATER);
 
       verifyNotAcked();
     }
@@ -243,7 +244,7 @@ class MediaProcessedStreamConsumerTest {
       doThrow(new RuntimeException("DB 오류"))
           .when(mediaProcessingService).applyProcessedResult(any(), any(), any(), any());
 
-      consumer.onMessage(record(payload));
+      assertThat(consumer.handle(record(payload))).isEqualTo(Outcome.RETRY_LATER);
 
       verifyNotAcked();
       verifyNoDlq();
@@ -255,7 +256,7 @@ class MediaProcessedStreamConsumerTest {
       doThrow(new CustomException(ResultCode.MEDIA_FILE_NOT_FOUND))
           .when(mediaProcessingService).applyProcessedResult(any(), any(), any(), any());
 
-      consumer.onMessage(record(payload));
+      assertThat(consumer.handle(record(payload))).isEqualTo(Outcome.DONE);
 
       verifyAcked();
       verifyNoDlq();
@@ -267,7 +268,8 @@ class MediaProcessedStreamConsumerTest {
       doThrow(new CustomException(ResultCode.INVALID_MEDIA_STATE))
           .when(mediaProcessingService).applyFailedResult(any(), any());
 
-      consumer.onMessage(record(Map.of("mediaFileId", "5", "status", "FAILED")));
+      assertThat(consumer.handle(record(Map.of("mediaFileId", "5", "status", "FAILED"))))
+          .isEqualTo(Outcome.DEAD_LETTERED);
 
       assertThat(capturedDlqRecord().getValue())
           .containsEntry("mediaFileId", "5")

@@ -25,7 +25,8 @@ API가 processedAt 파싱 오류로 그 결과를 DB에 반영하지 못해 행�
   2) 범위를 줄여 확인하려면 --trip-id를 쓴다(여러 번 지정 가능).
      docker exec -i triptyche-image-worker python - --trip-id 223 < image-worker/scripts/recover_stuck_uploaded.py
   3) 실제로 반영한다. 한 트랜잭션이며, 갱신 건수가 계획과 다르면 롤백하고 비정상 종료한다.
-     docker exec -i triptyche-image-worker python - --apply < image-worker/scripts/recover_stuck_uploaded.py
+     --expect로 dry-run에서 확인한 건수를 함께 넘기면, 그사이 대상이 달라졌을 때 쓰지 않고 멈춘다.
+     docker exec -i triptyche-image-worker python - --trip-id 223 --trip-id 224 --expect 157 --apply < image-worker/scripts/recover_stuck_uploaded.py
 
 반영 뒤 다시 실행하면 후보가 0건이다(멱등).
 """
@@ -297,6 +298,7 @@ def main():
     parser = argparse.ArgumentParser(description="UPLOADED에 멈춘 사진 행을 워커 성공 메시지로 복구")
     parser.add_argument("--apply", action="store_true", help="실제로 반영한다. 없으면 dry-run")
     parser.add_argument("--trip-id", type=int, action="append", help="이 trip_id만 대상으로 한다(여러 번 지정 가능)")
+    parser.add_argument("--expect", type=int, help="갱신 예정 건수가 이 값과 다르면 쓰지 않고 멈춘다")
     args = parser.parse_args()
 
     missing = [name for name in REQUIRED_ENV if not os.environ.get(name)]
@@ -328,6 +330,9 @@ def main():
         )
         print_report(candidates, scanned, message_ok, s3_ok, plan, skipped)
 
+        if args.expect is not None and len(plan) != args.expect:
+            print(f"중단: 갱신 예정 {len(plan)}건이 --expect {args.expect}건과 다르다. 아무것도 쓰지 않았다.")
+            return 1
         if not args.apply:
             print("dry-run이라 아무것도 쓰지 않았다. 반영하려면 --apply를 붙여 다시 실행한다.")
             return 0

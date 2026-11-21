@@ -1,5 +1,6 @@
 package com.triptyche.backend.domain.media.dto;
 
+import com.triptyche.backend.domain.media.model.ProcessingStatus;
 import java.util.List;
 
 /**
@@ -9,10 +10,10 @@ import java.util.List;
 public record UploadStatusResponse(List<Item> items) {
 
   /**
-   * v2 흐름 외(기존 originals/ 경로로 등록된 row)에서 응답에 사용되는 status 값.
-   * ProcessingStatus enum에는 포함시키지 않음 — 상태 전이 대상이 아니라 표현용.
+   * v2 흐름 밖에서 만들어진 row(v1 originals/ 경로, 시드·게스트 데모 복사본)에 쓰는 status 값.
+   * {@link ProcessingStatus#LEGACY}와 같은 값이다. 상태 전이 대상이 아니라 표현용이다.
    */
-  public static final String LEGACY_STATUS = "LEGACY";
+  public static final String LEGACY_STATUS = ProcessingStatus.LEGACY.name();
 
   /**
    * @param mediaFileId   미디어 ID

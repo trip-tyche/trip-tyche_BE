@@ -23,6 +23,9 @@ import org.springframework.stereotype.Component;
  *   <li>그 밖의 예외(DB 장애 등) → ACK하지 않는다. pending으로 남아 {@link MediaProcessedRetryScheduler}가 다시 시도한다.</li>
  * </ul>
  * 리스너에서 예외가 새면 컨테이너가 구독을 취소하므로 이 클래스는 예외를 밖으로 던지지 않는다.
+ *
+ * <p>스트림·그룹·컨슈머 이름은 이 클래스의 상수가 유일한 출처다. 그룹 생성·구독({@code RedisConfig}),
+ * 재시도({@link MediaProcessedRetryScheduler}), trim이 모두 이 상수를 쓴다.
  */
 @Slf4j
 @Component
@@ -32,6 +35,21 @@ public class MediaProcessedStreamConsumer implements StreamListener<String, MapR
   public static final String STREAM_KEY = "media-processed-stream";
   public static final String GROUP = "media-processed-workers";
   public static final String DLQ_KEY = "media-processed-dlq";
+  /**
+   * 배포마다 바뀌는 호스트명(컨테이너 id)을 쓰면 이전 이름이 가진 pending을 아무도 재시도하지 않는다.
+   * API 인스턴스가 하나라 고정값으로 충분하다. 인스턴스를 늘리면 인스턴스마다 다른 고정 이름이 필요하다.
+   */
+  public static final String CONSUMER_NAME = "api";
+
+  /** 메시지 하나를 다룬 결과. 재시도 스케줄러가 배치를 계속할지 판단하는 데 쓴다. */
+  enum Outcome {
+    /** 처리 끝(성공·이미 반영·미디어 삭제됨). ACK했다. */
+    DONE,
+    /** 재시도해도 소용없어 DLQ로 옮기고 ACK했다. */
+    DEAD_LETTERED,
+    /** 일시 오류로 ACK하지 않았다. pending으로 남아 다음 재시도를 기다린다. */
+    RETRY_LATER
+  }
 
   private final MediaProcessingService mediaProcessingService;
   private final RedisTemplate<String, Object> redisTemplate;
@@ -42,7 +60,7 @@ public class MediaProcessedStreamConsumer implements StreamListener<String, MapR
   }
 
   /** 리스너와 재시도 스케줄러가 함께 쓰는 처리 경로. */
-  public void handle(MapRecord<String, String, String> message) {
+  Outcome handle(MapRecord<String, String, String> message) {
     Map<String, String> fields = message.getValue();
     boolean failed = "FAILED".equals(fields.get("status"));
 
@@ -54,8 +72,7 @@ public class MediaProcessedStreamConsumer implements StreamListener<String, MapR
         processedAt = OffsetDateTime.parse(fields.get("processedAt")).toLocalDateTime();
       }
     } catch (RuntimeException e) {
-      moveToDlq(message, "페이로드 파싱 실패: " + e.getClass().getSimpleName() + " " + e.getMessage());
-      return;
+      return moveToDlq(message, "페이로드 파싱 실패: " + e.getClass().getSimpleName() + " " + e.getMessage());
     }
 
     try {
@@ -67,23 +84,25 @@ public class MediaProcessedStreamConsumer implements StreamListener<String, MapR
             mediaFileId, fields.get("finalKey"), fields.get("thumbKey"), processedAt);
       }
       acknowledge(message);
+      return Outcome.DONE;
     } catch (CustomException e) {
       if (e.getResultCode() == ResultCode.MEDIA_FILE_NOT_FOUND) {
         log.warn("[media-processed-stream] 미디어가 이미 삭제됨 — ACK 처리. mediaFileId: {}, id: {}",
             mediaFileId, message.getId());
         acknowledge(message);
-      } else if (e.getResultCode() == ResultCode.INVALID_MEDIA_STATE) {
-        moveToDlq(message, "상태 전이 불가: " + e.getMessage());
-      } else {
-        leavePending(message, mediaFileId, e);
+        return Outcome.DONE;
       }
+      if (e.getResultCode() == ResultCode.INVALID_MEDIA_STATE) {
+        return moveToDlq(message, "상태 전이 불가: " + e.getMessage());
+      }
+      return leavePending(message, mediaFileId, e);
     } catch (Exception e) {
-      leavePending(message, mediaFileId, e);
+      return leavePending(message, mediaFileId, e);
     }
   }
 
   /** 원본 필드에 failed_reason·original_id를 붙여 DLQ에 넣고 ACK한다. 워커의 image-processing-dlq와 같은 형식. */
-  public void moveToDlq(MapRecord<String, String, String> message, String reason) {
+  Outcome moveToDlq(MapRecord<String, String, String> message, String reason) {
     Map<String, String> dlqFields = new LinkedHashMap<>(message.getValue());
     dlqFields.put("failed_reason", reason);
     dlqFields.put("original_id", message.getId().getValue());
@@ -92,11 +111,13 @@ public class MediaProcessedStreamConsumer implements StreamListener<String, MapR
     } catch (Exception e) {
       // DLQ에 못 넣었으면 ACK도 하지 않는다. pending으로 남겨 다음 재시도에서 다시 옮긴다.
       log.warn("[media-processed-stream] DLQ 이동 실패 — pending 유지. id: {}, reason: {}", message.getId(), reason, e);
-      return;
+      return Outcome.RETRY_LATER;
     }
     log.error("[media-processed-stream] DLQ 이동 — id: {}, reason: {}, fields: {}",
         message.getId(), reason, message.getValue());
+    // XADD 뒤 XACK가 실패하면 다음 재시도에서 DLQ에 한 번 더 들어갈 수 있다. 드물고 무해해서 그대로 둔다.
     acknowledge(message);
+    return Outcome.DEAD_LETTERED;
   }
 
   private void acknowledge(MapRecord<String, String, String> message) {
@@ -108,9 +129,10 @@ public class MediaProcessedStreamConsumer implements StreamListener<String, MapR
     }
   }
 
-  private void leavePending(MapRecord<String, String, String> message, Long mediaFileId, Exception e) {
+  private Outcome leavePending(MapRecord<String, String, String> message, Long mediaFileId, Exception e) {
     // 장애 중에는 메시지마다 실패하므로 error로 남기면 Sentry가 넘친다. 최종 실패는 DLQ 이동 때 error로 남긴다.
     log.warn("[media-processed-stream] 처리 실패 — 재시도 대기. mediaFileId: {}, id: {}, errorType: {}, errorMsg: {}",
         mediaFileId, message.getId(), e.getClass().getSimpleName(), e.getMessage(), e);
+    return Outcome.RETRY_LATER;
   }
 }

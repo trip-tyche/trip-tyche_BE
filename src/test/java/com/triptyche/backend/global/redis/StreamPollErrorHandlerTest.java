@@ -6,6 +6,8 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -38,7 +40,7 @@ class StreamPollErrorHandlerTest {
   @DisplayName("컨테이너 실행 중 실패는 ERROR로 남긴다")
   void handleError_givenRunning_logsError() {
     // given
-    StreamPollErrorHandler handler = new StreamPollErrorHandler(() -> true);
+    StreamPollErrorHandler handler = new StreamPollErrorHandler(() -> true, Duration.ZERO, () -> 0L);
 
     // when
     handler.handleError(new RedisSystemException("Redis exception", new RuntimeException("boom")));
@@ -59,5 +61,24 @@ class StreamPollErrorHandlerTest {
 
     // then
     assertThat(appender.list).noneMatch(e -> e.getLevel() == Level.ERROR);
+  }
+
+  @Test
+  @DisplayName("실행 중 반복 실패는 간격 안에서는 ERROR를 한 번만 남기고, 간격이 지나면 다시 남긴다")
+  void handleError_givenRepeatedFailures_throttlesErrorLog() {
+    // given
+    AtomicLong now = new AtomicLong(1_000L);
+    StreamPollErrorHandler handler = new StreamPollErrorHandler(() -> true, Duration.ZERO, now::get);
+    RedisSystemException failure = new RedisSystemException("Redis exception", new RuntimeException("down"));
+
+    // when
+    handler.handleError(failure);
+    now.addAndGet(1_000L);
+    handler.handleError(failure);
+    now.addAndGet(StreamPollErrorHandler.ERROR_LOG_INTERVAL.toMillis());
+    handler.handleError(failure);
+
+    // then
+    assertThat(appender.list).filteredOn(e -> e.getLevel() == Level.ERROR).hasSize(2);
   }
 }

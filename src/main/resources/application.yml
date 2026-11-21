@@ -40,10 +40,6 @@ logging:
     level: "%5p [%X{client:-unknown} %X{appVersion:-unknown}]"
 
 triptyche:
-  media:
-    processed-stream:
-      # 배포마다 바뀌는 호스트명(컨테이너 id)을 쓰면 이전 컨슈머의 pending이 고아가 된다. 고정값을 쓴다.
-      consumer-name: api
   guest:
     template-email: "guest_template@triptyche.com"
     share-target-trip-title: "뉴욕 가을 여행"

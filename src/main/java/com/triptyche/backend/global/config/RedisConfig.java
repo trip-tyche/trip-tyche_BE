@@ -41,9 +41,6 @@ public class RedisConfig {
   @Value("${spring.data.redis.password:}")
   private String password;
 
-  @Value("${triptyche.media.processed-stream.consumer-name:api}")
-  private String mediaProcessedConsumerName;
-
   @Bean
   public RedisConnectionFactory redisConnectionFactory() {
 
@@ -134,23 +131,30 @@ public class RedisConfig {
     containerRef.set(container);
 
     try {
-      redisTemplate().opsForStream().createGroup("media-processed-stream", "media-processed-workers");
+      redisTemplate().opsForStream().createGroup(MediaProcessedStreamConsumer.STREAM_KEY, MediaProcessedStreamConsumer.GROUP);
     } catch (Exception busyGroup) {
       // BUSYGROUP: 이미 존재 — 무시
       // NOGROUP / stream 없음 에러면 XADD로 stream을 먼저 생성 후 재시도
       try {
         redisTemplate().opsForStream().add(
-            MapRecord.create("media-processed-stream", Map.of("init", "true")));
-        redisTemplate().opsForStream().createGroup("media-processed-stream", "media-processed-workers");
+            MapRecord.create(MediaProcessedStreamConsumer.STREAM_KEY, Map.of("init", "true")));
+        redisTemplate().opsForStream().createGroup(MediaProcessedStreamConsumer.STREAM_KEY, MediaProcessedStreamConsumer.GROUP);
       } catch (Exception e) {
         // 재시도 실패 시에도 컨테이너는 기동 — 스트림이 추후 생성되면 자동 구독
       }
     }
 
-    // 컨슈머 이름은 배포마다 바뀌면 안 된다. 바뀌면 이전 이름이 가진 pending을 아무도 재시도하지 않는다.
-    container.receive(
-        Consumer.from(MediaProcessedStreamConsumer.GROUP, mediaProcessedConsumerName),
-        StreamOffset.create(MediaProcessedStreamConsumer.STREAM_KEY, ReadOffset.lastConsumed()),
+    // receive()는 오류가 나면 구독을 영구히 취소한다(cancelOnError 기본값 true).
+    // 그러면 Redis 재시작·네트워크 순단 한 번에 앱을 재시작할 때까지 결과를 아무도 읽지 않는다.
+    // 한 번도 전달되지 않은 메시지는 pending에도 없어 재시도 스케줄러로도 살릴 수 없으므로, 구독을 유지한다.
+    // 장애 중 즉시 재시도로 도는 것은 StreamPollErrorHandler가 쉬어 가며 막는다.
+    container.register(
+        StreamMessageListenerContainer.StreamReadRequest
+            .builder(StreamOffset.create(MediaProcessedStreamConsumer.STREAM_KEY, ReadOffset.lastConsumed()))
+            .consumer(Consumer.from(MediaProcessedStreamConsumer.GROUP, MediaProcessedStreamConsumer.CONSUMER_NAME))
+            .autoAcknowledge(false)
+            .cancelOnError(t -> false)
+            .build(),
         consumer
     );
 
