@@ -49,11 +49,11 @@ class SentryConfigTest {
     }
 
     @Test
-    @DisplayName("일반 API 요청은 전부 수집한다")
+    @DisplayName("일반 API 요청은 TRACE_SAMPLE_RATE로 수집한다")
     void sample_givenNormalApiRequest_returnsOne() {
       Double rate = sampler.sample(samplingContextWith(request("/v1/trips", "Mozilla/5.0 (Linux; Android 14)")));
 
-      assertThat(rate).isEqualTo(1.0);
+      assertThat(rate).isEqualTo(SentryConfig.TRACE_SAMPLE_RATE);
     }
 
     @Test
@@ -61,7 +61,7 @@ class SentryConfigTest {
     void sample_givenNoUserAgent_returnsOne() {
       Double rate = sampler.sample(samplingContextWith(request("/v1/trips", null)));
 
-      assertThat(rate).isEqualTo(1.0);
+      assertThat(rate).isEqualTo(SentryConfig.TRACE_SAMPLE_RATE);
     }
 
     @Test
@@ -81,8 +81,8 @@ class SentryConfigTest {
     @Test
     @DisplayName("k6가 아닌 기기명(Redmi K60, LM-K610)이 든 User-Agent는 수집한다")
     void sample_givenDeviceNameContainingK6_returnsOne() {
-      assertThat(sampler.sample(samplingContextWith(request("/v1/trips", "Mozilla/5.0 (Linux; Android 13; Redmi K60)")))).isEqualTo(1.0);
-      assertThat(sampler.sample(samplingContextWith(request("/v1/trips", "Mozilla/5.0 (Linux; Android 9; LM-K610)")))).isEqualTo(1.0);
+      assertThat(sampler.sample(samplingContextWith(request("/v1/trips", "Mozilla/5.0 (Linux; Android 13; Redmi K60)")))).isEqualTo(SentryConfig.TRACE_SAMPLE_RATE);
+      assertThat(sampler.sample(samplingContextWith(request("/v1/trips", "Mozilla/5.0 (Linux; Android 9; LM-K610)")))).isEqualTo(SentryConfig.TRACE_SAMPLE_RATE);
     }
 
     @Test
@@ -92,8 +92,8 @@ class SentryConfigTest {
       SamplingContext withoutCustomContext =
               new SamplingContext(new TransactionContext("job", "task"), null);
 
-      assertThat(sampler.sample(withoutCustomContext)).isEqualTo(1.0);
-      assertThat(sampler.sample(samplingContextWith("not-a-request"))).isEqualTo(1.0);
+      assertThat(sampler.sample(withoutCustomContext)).isEqualTo(SentryConfig.TRACE_SAMPLE_RATE);
+      assertThat(sampler.sample(samplingContextWith("not-a-request"))).isEqualTo(SentryConfig.TRACE_SAMPLE_RATE);
     }
   }
 
@@ -293,6 +293,60 @@ class SentryConfigTest {
       Breadcrumb breadcrumb = new Breadcrumb("plain message");
 
       assertThat(beforeBreadcrumb.execute(breadcrumb, new Hint()).getMessage()).isEqualTo("plain message");
+    }
+  }
+
+  @Nested
+  @DisplayName("알려진 소음 이벤트 필터")
+  class KnownNoise {
+
+    private SentryEvent event(String logger, String formatted) {
+      SentryEvent event = new SentryEvent();
+      event.setLogger(logger);
+      Message message = new Message();
+      message.setFormatted(formatted);
+      event.setMessage(message);
+      return event;
+    }
+
+    @Test
+    @DisplayName("Upgrade 헤더 없는 /ws 핸드셰이크 실패는 버린다")
+    void dropsInvalidUpgradeHandshake() {
+      assertThat(SentryConfig.isKnownNoise(event(
+          "org.springframework.web.socket.server.support.DefaultHandshakeHandler",
+          "\"Handshake failed due to invalid Upgrade header: null\""))).isTrue();
+    }
+
+    @Test
+    @DisplayName("인터셉터가 막은 남의 토픽 구독은 버린다")
+    void dropsForbiddenSubscription() {
+      assertThat(SentryConfig.isKnownNoise(event(
+          "org.springframework.web.socket.messaging.StompSubProtocolHandler",
+          "Failed to send message to MessageChannel in session abc:forbidden topic subscription"))).isTrue();
+    }
+
+    @Test
+    @DisplayName("같은 logger라도 다른 메시지는 보낸다")
+    void keepsOtherErrorsFromSameLogger() {
+      assertThat(SentryConfig.isKnownNoise(event(
+          "org.springframework.web.socket.messaging.StompSubProtocolHandler",
+          "Failed to send message to MessageChannel in session abc:boom"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("다른 logger의 같은 문구는 보낸다")
+    void keepsSameTextFromOtherLogger() {
+      assertThat(SentryConfig.isKnownNoise(event(
+          "com.triptyche.backend.SomeService", "forbidden topic subscription"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("beforeSend는 소음 이벤트에 null을 돌려준다")
+    void beforeSendDropsNoise() {
+      SentryConfig config = new SentryConfig();
+      assertThat(config.sentryBeforeSendCallback().execute(event(
+          "org.springframework.web.socket.server.support.DefaultHandshakeHandler",
+          "Handshake failed due to invalid Upgrade header: null"), new io.sentry.Hint())).isNull();
     }
   }
 }
