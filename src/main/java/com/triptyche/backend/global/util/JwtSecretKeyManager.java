@@ -4,7 +4,7 @@ import com.triptyche.backend.global.common.ResultCode;
 import com.triptyche.backend.global.exception.CustomException;
 import io.jsonwebtoken.security.Keys;
 import jakarta.annotation.PostConstruct;
-import java.security.Key;
+import javax.crypto.SecretKey;
 import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -24,7 +24,7 @@ public class JwtSecretKeyManager {
   @Value("${GUEST_JWT_SECRET}")
   private String guestSecretKey;
 
-  private Map<String, Key> secretKeyMap;
+  private Map<String, SecretKey> secretKeyMap;
 
   @PostConstruct
   private void init() {
@@ -35,7 +35,7 @@ public class JwtSecretKeyManager {
     );
   }
 
-  public Key getSecretKey(String provider) {
+  public SecretKey getSecretKey(String provider) {
     return Optional.ofNullable(secretKeyMap.get(provider)).orElseThrow(() -> new CustomException(ResultCode.INVALID_PROVIDER));
   }
 }

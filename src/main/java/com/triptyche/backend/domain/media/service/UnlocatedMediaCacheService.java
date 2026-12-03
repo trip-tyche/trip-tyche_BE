@@ -1,7 +1,7 @@
 package com.triptyche.backend.domain.media.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.triptyche.backend.domain.media.dto.CachedMediaEntry;
 import com.triptyche.backend.global.common.ResultCode;
 import com.triptyche.backend.global.exception.CustomException;
@@ -27,7 +27,7 @@ public class UnlocatedMediaCacheService {
       CachedMediaEntry entry = new CachedMediaEntry(mediaFileId, mediaLink, LocalDateTime.parse(recordDate));
       String jsonData = objectMapper.writeValueAsString(entry);
       unlocatedMediaHashRepository.put(buildKey(tripId), String.valueOf(mediaFileId), jsonData);
-    } catch (JsonProcessingException e) {
+    } catch (JacksonException e) {
       throw new CustomException(ResultCode.JSON_PARSE_ERROR);
     }
   }

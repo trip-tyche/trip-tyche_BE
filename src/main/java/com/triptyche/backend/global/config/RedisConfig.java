@@ -4,12 +4,13 @@ import com.triptyche.backend.global.redis.MediaProcessedStreamConsumer;
 import com.triptyche.backend.global.redis.StreamPollErrorHandler;
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.SocketOptions;
+import io.lettuce.core.api.StatefulConnection;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.actuate.data.redis.RedisHealthIndicator;
+import org.springframework.boot.data.redis.health.DataRedisHealthIndicator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
@@ -50,7 +51,7 @@ public class RedisConfig {
       redisConfig.setPassword(password);
     }
 
-    GenericObjectPoolConfig<Object> poolConfig = new GenericObjectPoolConfig<>();
+    GenericObjectPoolConfig<StatefulConnection<?, ?>> poolConfig = new GenericObjectPoolConfig<>();
     poolConfig.setMaxTotal(8);         // 최대 연결 수
     poolConfig.setMaxIdle(8);          // 최대 유휴 연결 수
     poolConfig.setMinIdle(2);          // 최소 유휴 연결 수 (중요: 연결 유지를 위한 설정)
@@ -97,8 +98,8 @@ public class RedisConfig {
   }
 
   @Bean
-  public RedisHealthIndicator redisHealthIndicator(RedisConnectionFactory redisConnectionFactory) {
-    return new RedisHealthIndicator(redisConnectionFactory);
+  public DataRedisHealthIndicator redisHealthIndicator(RedisConnectionFactory redisConnectionFactory) {
+    return new DataRedisHealthIndicator(redisConnectionFactory);
   }
 
   @Bean

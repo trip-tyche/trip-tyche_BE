@@ -1,6 +1,6 @@
 package com.triptyche.backend.global.exception;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.triptyche.backend.global.common.RestResponse;
 import com.triptyche.backend.global.common.ResultCode;
 import jakarta.servlet.http.HttpServletRequest;

@@ -29,7 +29,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.messaging.converter.CompositeMessageConverter;
-import org.springframework.messaging.converter.MappingJackson2MessageConverter;
+import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.converter.StringMessageConverter;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
@@ -81,7 +81,7 @@ class WebSocketAuthIntegrationTest {
     stompClient = new WebSocketStompClient(new StandardWebSocketClient());
     // 서버는 JSON으로 발행하고 ERROR 프레임은 text/plain이라 둘 다 문자열로 받는다.
     stompClient.setMessageConverter(
-            new CompositeMessageConverter(List.of(new StringMessageConverter(), new MappingJackson2MessageConverter())));
+            new CompositeMessageConverter(List.of(new StringMessageConverter(), new JacksonJsonMessageConverter())));
     user = saveUser();
     otherUser = saveUser();
     userToken = tokenOf(user);

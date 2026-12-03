@@ -17,6 +17,10 @@ spring:
   flyway:
     enabled: false
 
+  # 메인 application.yml과 같은 값. 테스트 리소스의 application.yml이 메인 파일을 가리므로 여기에도 둔다.
+  jackson:
+    use-jackson2-defaults: true
+
 triptyche:
   guest:
     template-email: "guest_template@triptyche.com"

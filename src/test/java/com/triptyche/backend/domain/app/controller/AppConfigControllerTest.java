@@ -12,10 +12,10 @@ import com.triptyche.backend.global.exception.GlobalExceptionHandler;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -34,12 +34,12 @@ class AppConfigControllerTest {
   @Autowired
   private MockMvc mockMvc;
 
-  // CurrentUserArgumentResolver가 내부적으로 UserRepository를 사용하므로 MockBean 등록 필요
-  @MockBean
+  // CurrentUserArgumentResolver가 내부적으로 UserRepository를 사용하므로 MockitoBean 등록 필요
+  @MockitoBean
   private UserRepository userRepository;
 
   // 최신 버전은 이제 설정값이 아니라 배포 매니페스트에서 온다.
-  @MockBean
+  @MockitoBean
   private LatestVersionResolver latestVersionResolver;
 
   @Test

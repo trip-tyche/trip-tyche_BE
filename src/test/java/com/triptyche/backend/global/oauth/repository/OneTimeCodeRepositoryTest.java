@@ -7,7 +7,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.triptyche.backend.global.oauth.dto.OneTimeCodePayload;
 import java.time.Duration;
 import java.util.HashSet;
@@ -46,7 +46,8 @@ class OneTimeCodeRepositoryTest {
   @BeforeEach
   void setUp() {
     given(redisTemplate.opsForValue()).willReturn(valueOperations);
-    oneTimeCodeRepository = new OneTimeCodeRepository(redisTemplate, new ObjectMapper());
+    // 운영의 매퍼와 같게 맞춘다(spring.jackson.use-jackson2-defaults=true → configureForJackson2).
+    oneTimeCodeRepository = new OneTimeCodeRepository(redisTemplate, JsonMapper.builder().configureForJackson2().build());
   }
 
   @Nested

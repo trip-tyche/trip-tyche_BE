@@ -7,8 +7,8 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.triptyche.backend.domain.media.dto.MediaStatRow;
 import com.triptyche.backend.domain.media.service.MediaQueryService;
 import com.triptyche.backend.domain.trip.model.Trip;
@@ -105,7 +105,7 @@ class UserStatsServiceTest {
 
     static Stream<String> fixtureNames() throws IOException {
       List<String> names = new ArrayList<>();
-      readResource("fixtures.json").fieldNames().forEachRemaining(names::add);
+      names.addAll(readResource("fixtures.json").propertyNames());
       return names.stream();
     }
 

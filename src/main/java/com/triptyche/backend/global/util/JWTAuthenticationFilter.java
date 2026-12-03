@@ -1,6 +1,6 @@
 package com.triptyche.backend.global.util;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.triptyche.backend.global.common.RestResponse;
 import com.triptyche.backend.global.exception.CustomException;
 import io.micrometer.core.instrument.Counter;
@@ -21,6 +21,9 @@ import org.springframework.web.util.UrlPathHelper;
 
 @Slf4j
 public class JWTAuthenticationFilter extends OncePerRequestFilter {
+
+  // 빈으로 등록되지 않는 필터라 스프링 매퍼를 주입받지 않는다. 다른 에러 응답과 형식을 맞추려고 Jackson 2 기본값으로 만든다.
+  private static final JsonMapper ERROR_WRITER = JsonMapper.builder().configureForJackson2().build();
 
   private static final String WS_PATH = "/ws";
 
@@ -57,8 +60,7 @@ public class JWTAuthenticationFilter extends OncePerRequestFilter {
     } catch (CustomException ex) {
       response.setStatus(ex.getResultCode().getHttpStatus().value());
       response.setContentType("application/json;charset=UTF-8");
-      ObjectMapper mapper = new ObjectMapper();
-      String errorResponse = mapper.writeValueAsString(RestResponse.error(ex.getResultCode()));
+      String errorResponse = ERROR_WRITER.writeValueAsString(RestResponse.error(ex.getResultCode()));
       response.getWriter().write(errorResponse);
       return; // 필터 체인을 중단하여 이후 요청 처리하지 않음
     }

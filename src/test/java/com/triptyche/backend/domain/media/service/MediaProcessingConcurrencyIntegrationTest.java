@@ -39,7 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -73,20 +73,20 @@ class MediaProcessingConcurrencyIntegrationTest {
   @Autowired
   private CommittedRegisteredEvents committedEvents;
 
-  @MockBean
+  @MockitoBean
   private S3KeyResolver s3KeyResolver;
-  @MockBean
+  @MockitoBean
   private S3UploadService s3UploadService;
   // 실제 Redis 스트림에 XADD하지 않도록 막는다. 발행 횟수는 CommittedRegisteredEvents로 센다.
-  @MockBean
+  @MockitoBean
   private ImageProcessingPublisher imageProcessingPublisher;
-  @MockBean
+  @MockitoBean
   private UnlocatedMediaHashRepository unlocatedMediaHashRepository;
-  @MockBean
+  @MockitoBean
   private UnlocatedMediaCacheService unlocatedMediaCacheService;
-  @MockBean
+  @MockitoBean
   private RedisTemplate<String, String> redisTemplate;
-  @MockBean
+  @MockitoBean
   private SimpMessagingTemplate simpMessagingTemplate;
 
   private User owner;
