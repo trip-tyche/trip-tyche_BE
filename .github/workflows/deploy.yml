@@ -100,9 +100,9 @@ jobs:
             docker compose up -d --force-recreate nginx
             docker compose exec -T nginx nginx -t
 
-            if ! docker compose up -d --wait prometheus loki docker-proxy alloy grafana; then
+            if ! docker compose up -d --wait prometheus loki docker-proxy alloy grafana node-exporter; then
                 echo "::warning::모니터링 기동 실패 (서비스는 정상 배포됨)"
-                for svc in prometheus grafana loki alloy docker-proxy; do
+                for svc in prometheus grafana loki alloy docker-proxy node-exporter; do
                     echo "----- $svc -----"
                     docker compose logs --tail=40 "$svc" || true
                 done
