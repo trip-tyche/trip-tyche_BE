@@ -4,9 +4,12 @@ default-character-set=utf8mb4
 [mysql]
 default-character-set=utf8mb4
 
-[mysaLd]
+# 섹션명이 [mysaLd]로 오타였어서 그동안 이 설정은 적용되지 않았다(서버는 기본값 utf8mb4_0900_ai_ci로 동작).
+# 운영 테이블이 모두 utf8mb4_0900_ai_ci이므로 같은 값으로 명시한다. 다른 collation으로 바꾸면 기존 테이블과 섞여
+# "Illegal mix of collations" 오류가 날 수 있다.
+[mysqld]
 character-set-server=utf8mb4
-collation-server=utf8mb4_unicode_ci skip-character-set-client-handshake
+collation-server=utf8mb4_0900_ai_ci
 
-[mysqLdump]
+[mysqldump]
 default-character-set=utf8mb4
