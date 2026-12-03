@@ -10,3 +10,8 @@ scrape_configs:
     metrics_path: /actuator/prometheus
     static_configs:
       - targets: ["app:8081"]
+
+  # VM 호스트 지표. Node Exporter Full 대시보드가 job 라벨로 대상을 고른다.
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
