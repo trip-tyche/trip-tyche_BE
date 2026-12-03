@@ -103,7 +103,7 @@ services:
       - app-network
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4-alpine
     container_name: triptyche-redis
     command:
       - redis-server
@@ -173,7 +173,7 @@ services:
       - app-network
 
   nginx:
-    image: nginx:alpine
+    image: nginx:1.30-alpine
     container_name: triptyche-nginx
     depends_on:
       app:

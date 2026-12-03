@@ -61,8 +61,6 @@ dependencies {
 
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'io.micrometer:micrometer-registry-prometheus'
-    implementation 'io.prometheus:prometheus-metrics-core:1.1.0'
-
 
     // Sentry: 에러 수집 (SENTRY_DSN이 비어 있으면 비활성)
     // BOM으로 sentry 계열 버전을 한 곳에서 맞춘다.
@@ -77,8 +75,6 @@ dependencies {
 
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     implementation 'org.apache.commons:commons-pool2'
-
-    implementation 'org.hibernate.common:hibernate-commons-annotations:6.0.6.Final'
 
     implementation 'org.springframework.boot:spring-boot-starter-websocket'
     implementation 'org.springframework:spring-messaging'
