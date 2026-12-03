@@ -1,7 +1,7 @@
 plugins {
     id 'java'
-    id 'org.springframework.boot' version '3.3.2'
-    id 'io.spring.dependency-management' version '1.1.6'
+    id 'org.springframework.boot' version '4.1.3'
+    id 'io.spring.dependency-management' version '1.1.7'
 }
 
 group = 'com.triptyche'
@@ -9,7 +9,7 @@ version = '0.0.1-SNAPSHOT'
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(17)
+        languageVersion = JavaLanguageVersion.of(21)
     }
 }
 
@@ -24,14 +24,17 @@ repositories {
 }
 
 dependencies {
+    // Boot 4는 기술별 모듈 스타터로 나뉘었다. 구 이름(starter-web, starter-oauth2-client)은 deprecated.
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
-    implementation 'org.springframework.boot:spring-boot-starter-oauth2-client'
+    implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
     implementation 'org.springframework.security:spring-security-oauth2-jose'
     implementation 'org.springframework.boot:spring-boot-starter-security'
-    implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    // RestClient.Builder 자동 설정(LatestVersionResolver, TelegramNotifier). Boot 4에서 starter-webmvc와 분리됐다.
+    implementation 'org.springframework.boot:spring-boot-starter-restclient'
 
     // @Valid / @NotBlank 등 제약을 실제로 강제한다.
-    // Boot 3의 starter-web에는 포함되지 않아, 이게 없으면 애노테이션이 조용히 무시된다.
+    // starter-webmvc에는 포함되지 않아, 이게 없으면 애노테이션이 조용히 무시된다.
     implementation 'org.springframework.boot:spring-boot-starter-validation'
 
     compileOnly 'org.projectlombok:lombok'
@@ -41,49 +44,47 @@ dependencies {
 
     runtimeOnly 'com.mysql:mysql-connector-j'
 
+    // Boot 4는 테스트 지원(@WebMvcTest, @DataJpaTest 등)도 모듈별 test 스타터로 나뉘었다.
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
-    testImplementation 'org.springframework.security:spring-security-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testRuntimeOnly 'com.h2database:h2'
 
-    implementation 'io.jsonwebtoken:jjwt-api:0.11.5'
-    runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.11.5'
-    runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.11.5'
+    implementation 'io.jsonwebtoken:jjwt-api:0.13.0'
+    runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.13.0'
+    // jjwt-jackson은 Jackson 2(com.fasterxml)로 동작한다. Jackson 2 버전은 Boot BOM이 함께 관리한다.
+    runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.13.0'
 
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.3.0'
+    // 3.2.0은 Boot 4.1.2 기준으로 빌드됐다. 3.2.1은 Boot 4.2 기준이므로 4.2로 올릴 때 함께 올린다.
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0'
 
-    implementation 'software.amazon.awssdk:s3:2.20.17'
-
-    // 버전은 Spring Boot BOM 관리
-    implementation 'com.fasterxml.jackson.core:jackson-databind'
-    implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jdk8'
-    implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310'
+    // OCI Object Storage(S3 호환)를 쓴다. 2.30+는 업로드에 CRC32 체크섬을 기본으로 붙이므로
+    // S3Config에서 WHEN_REQUIRED로 낮춘다.
+    implementation platform('software.amazon.awssdk:bom:2.59.16')
+    implementation 'software.amazon.awssdk:s3'
 
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'io.micrometer:micrometer-registry-prometheus'
-    implementation 'io.prometheus:prometheus-metrics-core:1.1.0'
-
 
     // Sentry: 에러 수집 (SENTRY_DSN이 비어 있으면 비활성)
     // BOM으로 sentry 계열 버전을 한 곳에서 맞춘다.
-    implementation platform('io.sentry:sentry-bom:8.63.0')
-    implementation 'io.sentry:sentry-spring-boot-starter-jakarta'
+    implementation platform('io.sentry:sentry-bom:8.67.0')
+    implementation 'io.sentry:sentry-spring-boot-4-starter'
     implementation 'io.sentry:sentry-logback'
 
     // JSON 로그 (prod 프로파일의 logback-spring.xml에서 사용)
-    // 8.0은 logback 1.5.6 · Jackson 2.17.2 기준으로 빌드돼 Boot 3.3.2가 관리하는 버전과 일치한다.
-    // 9.x부터는 Jackson 3(tools.jackson)을 요구하므로 올리지 말 것.
-    implementation 'net.logstash.logback:logstash-logback-encoder:8.0'
+    // 9.x는 Jackson 3(tools.jackson) 기반이라 Boot 4가 관리하는 Jackson 3와 맞는다. 8.x는 Jackson 2 전용.
+    implementation 'net.logstash.logback:logstash-logback-encoder:9.0'
 
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     implementation 'org.apache.commons:commons-pool2'
 
-    implementation 'org.hibernate.common:hibernate-commons-annotations:6.0.6.Final'
-
     implementation 'org.springframework.boot:spring-boot-starter-websocket'
     implementation 'org.springframework:spring-messaging'
 
-    implementation('com.google.firebase:firebase-admin:9.9.0') {
+    implementation('com.google.firebase:firebase-admin:9.12.0') {
         exclude group: 'com.fasterxml.jackson.dataformat', module: 'jackson-dataformat-xml'
     }
 

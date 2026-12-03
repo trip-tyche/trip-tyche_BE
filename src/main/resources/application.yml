@@ -3,6 +3,10 @@ spring:
     group:
       local: local
       prod: prod
+  # Boot 4는 Jackson 3를 쓰며 기본값(프로퍼티 정렬, 날짜·null 처리 등)이 Jackson 2와 다르다.
+  # API 응답과 Redis에 이미 저장된 JSON(일회용 코드, 미배치 미디어 캐시)의 형식을 그대로 유지한다.
+  jackson:
+    use-jackson2-defaults: true
 
 jwt:
   access-token-expiry-seconds: 3600       # 1시간
@@ -133,7 +137,7 @@ management:
         include: "*"
   endpoint:
     prometheus:
-      enabled: true
+      access: read-only
 
 springdoc:
   swagger-ui:
@@ -243,7 +247,7 @@ management:
     health:
       show-details: never
     prometheus:
-      enabled: true
+      access: read-only
   metrics:
     tags:
       application: triptyche-api

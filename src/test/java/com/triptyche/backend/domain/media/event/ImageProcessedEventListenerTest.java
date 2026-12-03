@@ -50,7 +50,7 @@ class ImageProcessedEventListenerTest {
 
       @SuppressWarnings("unchecked")
       ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-      verify(messagingTemplate).convertAndSend(eq(EXPECTED_TOPIC), captor.capture());
+      verify(messagingTemplate).convertAndSend(eq(EXPECTED_TOPIC), (Object) captor.capture());
 
       Map<String, Object> payload = captor.getValue();
       assertThat(payload).containsEntry("mediaFileId", MEDIA_FILE_ID);
@@ -64,7 +64,7 @@ class ImageProcessedEventListenerTest {
     void onImageProcessed_whenSendThrows_doesNotPropagate() {
       ImageProcessedEvent event = new ImageProcessedEvent(MEDIA_FILE_ID, USER_ID, FINAL_URL, PROCESSED_AT);
       doThrow(new RuntimeException("STOMP error")).when(messagingTemplate)
-          .convertAndSend(eq(EXPECTED_TOPIC), any(Map.class));
+          .convertAndSend(eq(EXPECTED_TOPIC), (Object) any(Map.class));
 
       assertThatCode(() -> listener.onImageProcessed(event)).doesNotThrowAnyException();
     }
@@ -83,7 +83,7 @@ class ImageProcessedEventListenerTest {
 
       @SuppressWarnings("unchecked")
       ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-      verify(messagingTemplate).convertAndSend(eq(EXPECTED_TOPIC), captor.capture());
+      verify(messagingTemplate).convertAndSend(eq(EXPECTED_TOPIC), (Object) captor.capture());
 
       Map<String, Object> payload = captor.getValue();
       assertThat(payload).containsEntry("mediaFileId", MEDIA_FILE_ID);
@@ -96,7 +96,7 @@ class ImageProcessedEventListenerTest {
     void onImageProcessingFailed_whenSendThrows_doesNotPropagate() {
       ImageProcessingFailedEvent event = new ImageProcessingFailedEvent(MEDIA_FILE_ID, USER_ID, REASON);
       doThrow(new RuntimeException("STOMP error")).when(messagingTemplate)
-          .convertAndSend(eq(EXPECTED_TOPIC), any(Map.class));
+          .convertAndSend(eq(EXPECTED_TOPIC), (Object) any(Map.class));
 
       assertThatCode(() -> listener.onImageProcessingFailed(event)).doesNotThrowAnyException();
     }

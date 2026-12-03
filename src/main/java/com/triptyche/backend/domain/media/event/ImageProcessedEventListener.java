@@ -26,7 +26,7 @@ public class ImageProcessedEventListener {
           "status",      "PROCESSED",
           "processedAt", event.processedAt().toString()
       );
-      messagingTemplate.convertAndSend("/topic/media-processed/" + event.userId(), payload);
+      messagingTemplate.convertAndSend("/topic/media-processed/" + event.userId(), (Object) payload);
       log.info("[MEDIA_PROCESSED] mediaFileId={} userId={}", event.mediaFileId(), event.userId());
     } catch (Exception e) {
       log.error("[MEDIA_PROCESSED] 전송 실패: mediaFileId={} userId={}", event.mediaFileId(), event.userId(), e);
@@ -42,7 +42,7 @@ public class ImageProcessedEventListener {
           "status",      "FAILED",
           "reason",      event.reason()
       );
-      messagingTemplate.convertAndSend("/topic/media-processed/" + event.userId(), payload);
+      messagingTemplate.convertAndSend("/topic/media-processed/" + event.userId(), (Object) payload);
       log.info("[MEDIA_PROCESSING_FAILED] mediaFileId={} reason={}", event.mediaFileId(), event.reason());
     } catch (Exception e) {
       log.error("[MEDIA_PROCESSING_FAILED] 전송 실패: mediaFileId={} userId={}", event.mediaFileId(), event.userId(), e);

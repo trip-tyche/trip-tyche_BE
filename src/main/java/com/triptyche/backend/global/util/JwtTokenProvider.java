@@ -1,6 +1,5 @@
 package com.triptyche.backend.global.util;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.triptyche.backend.global.common.ResultCode;
 import com.triptyche.backend.global.exception.CustomException;
 import io.jsonwebtoken.Claims;
@@ -9,7 +8,6 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.MalformedJwtException;
 import io.jsonwebtoken.UnsupportedJwtException;
 import java.nio.charset.StandardCharsets;
-import java.security.Key;
 import java.util.Base64;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -19,6 +17,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 @Component
 @RequiredArgsConstructor
@@ -51,8 +50,7 @@ public class JwtTokenProvider {
   // error로 남기면 Sentry 이벤트와 5xx 알림이 되어 실제 서버 장애와 구분되지 않는다.
   public void validateToken(String token) {
     try {
-      String provider = extractProviderFromToken(token);
-      Jwts.parserBuilder().setSigningKey(jwtSecretKeyManager.getSecretKey(provider)).build().parseClaimsJws(token);
+      parseClaims(token);
     } catch (io.jsonwebtoken.security.SecurityException | MalformedJwtException e) {
       log.warn("JWT 서명 오류 또는 변조된 토큰: {}", e.getMessage());
       throw new CustomException(ResultCode.INVALID_JWT);
@@ -80,10 +78,7 @@ public class JwtTokenProvider {
 
   public String getUserEmailFromToken(String token) {
     try {
-      String provider = extractProviderFromToken(token);
-      Key secretKey = jwtSecretKeyManager.getSecretKey(provider);
-      return Jwts.parserBuilder().setSigningKey(secretKey).build()
-              .parseClaimsJws(token).getBody().getSubject();
+      return parseClaims(token).getSubject();
     } catch (Exception e) {
       log.error("JWT에서 사용자 이메일 추출 중 오류 발생: {}", e.getMessage());
       throw new CustomException(ResultCode.JWT_CLAIM_ERROR);
@@ -91,10 +86,7 @@ public class JwtTokenProvider {
   }
   public List<GrantedAuthority> getAuthorities(String token) {
     try {
-      String provider = extractProviderFromToken(token);
-      Key secretKey = jwtSecretKeyManager.getSecretKey(provider);
-      Claims claims = Jwts.parserBuilder().setSigningKey(secretKey).build()
-              .parseClaimsJws(token).getBody();
+      Claims claims = parseClaims(token);
       List<String> roles = (List<String>) claims.get("roles");
       return roles.stream().map(SimpleGrantedAuthority::new).collect(Collectors.toList());
     } catch (Exception e) {
@@ -103,10 +95,7 @@ public class JwtTokenProvider {
   }
   public String extractSessionId(String token) {
     try {
-      String provider = extractProviderFromToken(token);
-      Key secretKey = jwtSecretKeyManager.getSecretKey(provider);
-      Claims claims = Jwts.parserBuilder().setSigningKey(secretKey).build()
-              .parseClaimsJws(token).getBody();
+      Claims claims = parseClaims(token);
 
       if (claims.getId() != null) {
         return claims.getId();
@@ -121,6 +110,16 @@ public class JwtTokenProvider {
     }
   }
 
+  // 서명 키는 토큰의 provider 클레임으로 고른다. 서명되지 않은 토큰은 parseSignedClaims가 거부한다.
+  private Claims parseClaims(String token) {
+    String provider = extractProviderFromToken(token);
+    return Jwts.parser()
+            .verifyWith(jwtSecretKeyManager.getSecretKey(provider))
+            .build()
+            .parseSignedClaims(token)
+            .getPayload();
+  }
+
   public String extractProviderFromToken(String token) {
     try {
       String[] chunks = token.split("\\.");
@@ -128,7 +127,7 @@ public class JwtTokenProvider {
         throw new CustomException(ResultCode.INVALID_JWT);
       }
       String payload = new String(Base64.getDecoder().decode(chunks[1]), StandardCharsets.UTF_8);
-      return objectMapper.readTree(payload).get("provider").asText();
+      return objectMapper.readTree(payload).get("provider").asString();
     } catch (Exception e) {
       log.warn("JWT에서 provider 추출 중 오류 발생: {}", e.getMessage());
       throw new CustomException(ResultCode.JWT_PARSING_ERROR);

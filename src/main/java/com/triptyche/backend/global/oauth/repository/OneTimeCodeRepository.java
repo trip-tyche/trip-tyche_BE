@@ -1,6 +1,6 @@
 package com.triptyche.backend.global.oauth.repository;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.triptyche.backend.global.oauth.dto.OneTimeCodePayload;
 import java.security.SecureRandom;
 import java.time.Duration;

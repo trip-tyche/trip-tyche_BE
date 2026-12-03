@@ -21,7 +21,7 @@ public class NotificationWebSocketListener {
     try {
       messagingTemplate.convertAndSend(
               "/topic/share-notifications/" + event.recipientId(),
-              event.payload()
+              (Object) event.payload()
       );
       log.info("[{}] 알림 전송 완료: recipient={}", event.type(), event.recipientId());
     } catch (Exception e) {

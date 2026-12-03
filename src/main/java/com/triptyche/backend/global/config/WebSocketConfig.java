@@ -1,6 +1,5 @@
 package com.triptyche.backend.global.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.triptyche.backend.global.websocket.StompConnectAuthInterceptor;
 import com.triptyche.backend.global.websocket.StompTopicAuthInterceptor;
 import java.util.List;
@@ -8,7 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.converter.DefaultContentTypeResolver;
-import org.springframework.messaging.converter.MappingJackson2MessageConverter;
+import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.converter.MessageConverter;
 import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
@@ -19,13 +18,14 @@ import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBr
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
+import tools.jackson.databind.json.JsonMapper;
 
 @Configuration
 @EnableWebSocketMessageBroker
 @RequiredArgsConstructor
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
-  private final ObjectMapper objectMapper;
+  private final JsonMapper jsonMapper;
   private final StompConnectAuthInterceptor stompConnectAuthInterceptor;
   private final StompTopicAuthInterceptor stompTopicAuthInterceptor;
   private final CorsProperties corsProperties;
@@ -71,8 +71,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     DefaultContentTypeResolver resolver = new DefaultContentTypeResolver();
     resolver.setDefaultMimeType(MimeTypeUtils.APPLICATION_JSON);
 
-    MappingJackson2MessageConverter converter = new MappingJackson2MessageConverter();
-    converter.setObjectMapper(objectMapper);
+    JacksonJsonMessageConverter converter = new JacksonJsonMessageConverter(jsonMapper);
     converter.setContentTypeResolver(resolver);
 
     messageConverters.add(converter);

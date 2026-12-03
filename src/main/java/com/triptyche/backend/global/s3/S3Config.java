@@ -6,6 +6,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
+import software.amazon.awssdk.core.checksums.ResponseChecksumValidation;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
@@ -38,6 +40,10 @@ public class S3Config {
             .region(Region.of(region))
             .endpointOverride(URI.create(endpoint))
             .forcePathStyle(true)
+            // SDK 2.30+는 업로드마다 CRC32 체크섬을 기본으로 붙인다. OCI(S3 호환)는 이를 지원하지 않아
+            // 업로드가 거부될 수 있으므로, API가 요구할 때만 계산·검증한다(image-worker의 env 설정과 동일).
+            .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
+            .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
             .build();
   }
 
