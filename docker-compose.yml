@@ -249,7 +249,7 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       # 기본 번들 플러그인(Drilldown 앱 등)을 기동 때마다 내려받아 메모리를 쓰지 않게 한다.
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
-      GOMEMLIMIT: 300MiB
+      GOMEMLIMIT: 400MiB
       # 알림 프로비저닝 파일이 참조한다. 값이 없어도 프로비저닝이 깨지지 않도록 더미를 둔다(전송만 실패한다).
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-0:not-configured}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-0}
@@ -264,8 +264,10 @@ services:
     deploy:
       resources:
         limits:
-          # 256M로는 기동 중 OOM kill 된다(Grafana 13.3.1, VM에서 실측: 정상 상태 약 255MiB). 384M에서 안정적이다.
-          memory: 384M
+          # 256M로는 기동 중 OOM kill 된다(Grafana 13.3.1, VM에서 실측: 정상 상태 약 255MiB).
+          # 384M·GOMEMLIMIT 300MiB에서는 사용량이 늘며(정상 331MiB, 기동 직후 369MiB) GC가 한계에 붙어 기동이 극도로 느려졌고,
+          # 대시보드 프로비저닝이 교착돼 HTTP 서버가 15일간 열리지 않았다. prometheus·loki와 같은 512M/400MiB로 둔다.
+          memory: 512M
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
       interval: 10s
